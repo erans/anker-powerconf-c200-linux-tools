@@ -11,6 +11,7 @@ use crate::preview::Preview;
 use crate::profiles::{self, Profile};
 use crate::settings::{self, Settings};
 use crate::widgets::{self, Axis};
+use crate::window::Geometry;
 use crate::{layout, theme};
 
 /// How often the settings file is checked for changes made from the tray.
@@ -19,6 +20,13 @@ const SETTINGS_CHECK: Duration = Duration::from_secs(1);
 const NOTICE_TIME: Duration = Duration::from_secs(4);
 /// A write slower than this shows the activity indicator.
 const SLOW_WRITE: Duration = Duration::from_millis(400);
+/// How long the window is given to take a new size, and to settle on one.
+const RESIZE_TIME: Duration = Duration::from_millis(600);
+
+const SAVE: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
+const PREVIEW: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::P);
+const SETTINGS: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Comma);
 
 /// The V4L2 menu value for manual exposure, the only one the C200 accepts.
 const MANUAL_EXPOSURE: i32 = 1;
@@ -80,6 +88,14 @@ pub struct App {
     login_request: Option<std::sync::mpsc::Receiver<Result<bool, String>>>,
     /// Whether the user wants the video shown.
     preview_on: bool,
+    /// The size of the window, with one width for each state of the preview.
+    geometry: Geometry,
+    geometry_saved: Geometry,
+    /// The size being waited on to settle before it is written down.
+    geometry_changed: Option<(Geometry, Instant)>,
+    /// Until when the size of the window is not to be trusted.
+    geometry_hold: Instant,
+    remember_geometry: bool,
     /// The running capture; absent while the preview is off or no camera is connected.
     preview: Option<Preview>,
     texture: Option<egui::TextureHandle>,
@@ -106,15 +122,6 @@ impl NameDialog {
     }
 }
 
-/// The window width with and without the video.
-pub fn window_width(preview: bool) -> f32 {
-    if preview {
-        theme::PANEL_WIDTH + theme::PREVIEW_WIDTH
-    } else {
-        theme::PANEL_WIDTH
-    }
-}
-
 /// Saves a picture of the window and quits; used to check the interface.
 struct Screenshot {
     path: PathBuf,
@@ -126,7 +133,7 @@ impl App {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         screenshot: Option<PathBuf>,
-        preview: bool,
+        geometry: Geometry,
         profile: Option<String>,
     ) -> Self {
         theme::apply(&cc.egui_ctx);
@@ -171,7 +178,12 @@ impl App {
             settings_dialog: false,
             start_at_login: settings::starts_at_login(),
             login_request: None,
-            preview_on: preview,
+            preview_on: geometry.preview,
+            geometry,
+            geometry_saved: geometry,
+            geometry_changed: None,
+            geometry_hold: Instant::now() + RESIZE_TIME,
+            remember_geometry: screenshot.is_none(),
             preview: None,
             texture: None,
             screenshot: screenshot.map(|path| Screenshot {
@@ -439,13 +451,16 @@ impl App {
             }
 
             let button = if connected && modified {
-                egui::Button::new(RichText::new("Save").color(Color32::WHITE)).fill(theme::ACCENT)
+                widgets::primary_button("Save")
             } else {
                 egui::Button::new("Save")
             };
             let save = ui.add_enabled(connected && modified, button);
             if save
-                .on_hover_text("Store the current settings in this profile")
+                .on_hover_text(format!(
+                    "Store the current settings in this profile ({})",
+                    ui.ctx().format_shortcut(&SAVE)
+                ))
                 .clicked()
             {
                 if let Some(name) = &active {
@@ -487,6 +502,11 @@ impl App {
                 {
                     self.manage_dialog = true;
                 }
+                ui.separator();
+                let reset = ui.add_enabled(connected, egui::Button::new("Reset all controls…"));
+                if reset.on_hover_text("Restore the factory values").clicked() {
+                    self.confirm = Confirm::ResetAll;
+                }
             });
         });
     }
@@ -519,19 +539,18 @@ impl App {
         }
 
         let modal = egui::Modal::new(egui::Id::unique("profile-switch")).show(ui.ctx(), |ui| {
-            ui.set_width(340.0);
+            ui.set_width(theme::WIDE_DIALOG_WIDTH);
             ui.label(
                 RichText::new(format!("Save the changes to “{current}”?"))
                     .strong()
-                    .size(15.0),
+                    .size(theme::TITLE_SIZE),
             );
             ui.label(format!(
                 "The settings no longer match the profile. Switching to “{target}” replaces them."
             ));
-            ui.add_space(6.0);
+            ui.add_space(theme::DIALOG_GAP);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let save = egui::Button::new(RichText::new("Save and switch").color(Color32::WHITE))
-                    .fill(theme::ACCENT);
+                let save = widgets::primary_button("Save and switch");
                 if ui.add(save).clicked() {
                     Some(Answer::Save)
                 } else if ui.button("Discard").clicked() {
@@ -570,8 +589,8 @@ impl App {
         let mut delete = None;
 
         let modal = egui::Modal::new(egui::Id::unique("profile-manage")).show(ui.ctx(), |ui| {
-            ui.set_width(340.0);
-            ui.label(RichText::new("Profiles").strong().size(15.0));
+            ui.set_width(theme::WIDE_DIALOG_WIDTH);
+            ui.label(RichText::new("Profiles").strong().size(theme::TITLE_SIZE));
             ui.add_space(4.0);
 
             if self.profiles.is_empty() {
@@ -600,7 +619,7 @@ impl App {
                 }
             });
 
-            ui.add_space(6.0);
+            ui.add_space(theme::DIALOG_GAP);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.button("Close").clicked()
             })
@@ -661,18 +680,20 @@ impl App {
         let mut start_at_login = self.start_at_login;
 
         let modal = egui::Modal::new(egui::Id::unique("settings")).show(ui.ctx(), |ui| {
-            ui.set_width(340.0);
-            ui.label(RichText::new("Settings").strong().size(15.0));
+            ui.set_width(theme::WIDE_DIALOG_WIDTH);
+            ui.label(RichText::new("Settings").strong().size(theme::TITLE_SIZE));
             ui.add_space(4.0);
 
             ui.horizontal(|ui| {
                 ui.label("Theme");
-                for (label, theme) in [
-                    ("System", settings::Theme::System),
-                    ("Light", settings::Theme::Light),
-                    ("Dark", settings::Theme::Dark),
-                ] {
-                    ui.selectable_value(&mut self.settings.theme, theme, label);
+                let themes = [
+                    settings::Theme::System,
+                    settings::Theme::Light,
+                    settings::Theme::Dark,
+                ];
+                let selected = themes.iter().position(|&theme| theme == self.settings.theme);
+                if let Some(index) = widgets::segmented(ui, &["System", "Light", "Dark"], selected) {
+                    self.settings.theme = themes[index];
                 }
             });
             ui.checkbox(
@@ -688,7 +709,7 @@ impl App {
                 egui::Checkbox::new(&mut start_at_login, "Start in the tray at login"),
             );
 
-            ui.add_space(6.0);
+            ui.add_space(theme::DIALOG_GAP);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.button("Close").clicked()
             })
@@ -757,8 +778,8 @@ impl App {
         };
 
         let modal = egui::Modal::new(egui::Id::unique("profile-name")).show(ui.ctx(), |ui| {
-            ui.set_width(320.0);
-            ui.label(RichText::new(title).strong().size(15.0));
+            ui.set_width(theme::DIALOG_WIDTH);
+            ui.label(RichText::new(title).strong().size(theme::TITLE_SIZE));
             let field = ui.add(
                 egui::TextEdit::singleline(&mut dialog.text)
                     .hint_text("Profile name")
@@ -772,11 +793,9 @@ impl App {
             if let Some(error) = &dialog.error {
                 ui.label(RichText::new(error).color(theme::ERROR).small());
             }
-            ui.add_space(6.0);
+            ui.add_space(theme::DIALOG_GAP);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let confirmed = ui
-                    .add(egui::Button::new(RichText::new(action).color(Color32::WHITE)).fill(theme::ACCENT))
-                    .clicked();
+                let confirmed = ui.add(widgets::primary_button(action)).clicked();
                 let cancelled = ui.button("Cancel").clicked();
                 (confirmed || entered, cancelled)
             })
@@ -819,26 +838,15 @@ impl App {
         };
         let in_use = self.active.as_ref().is_some_and(|profile| profile.name == name);
 
-        let modal = egui::Modal::new(egui::Id::unique("profile-delete")).show(ui.ctx(), |ui| {
-            ui.set_width(320.0);
-            ui.label(
-                RichText::new(format!("Delete profile “{name}”?"))
-                    .strong()
-                    .size(15.0),
-            );
-            ui.label("The camera keeps its current settings.");
-            ui.add_space(6.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let confirmed = ui
-                    .add(egui::Button::new(RichText::new("Delete").color(Color32::WHITE)).fill(theme::ERROR))
-                    .clicked();
-                let cancelled = ui.button("Cancel").clicked();
-                (confirmed, cancelled)
-            })
-            .inner
-        });
-
-        let (confirmed, cancelled) = modal.inner;
+        let Some(confirmed) = widgets::confirm(
+            ui.ctx(),
+            "profile-delete",
+            &format!("Delete profile “{name}”?"),
+            "The camera keeps its current settings.",
+            widgets::danger_button("Delete"),
+        ) else {
+            return;
+        };
         if confirmed {
             match profiles::delete(&self.profile_directory, &name) {
                 Ok(()) => {
@@ -851,9 +859,7 @@ impl App {
             }
             self.profiles = profiles::list(&self.profile_directory);
         }
-        if confirmed || cancelled || modal.should_close() {
-            self.delete_dialog = None;
-        }
+        self.delete_dialog = None;
     }
 
     fn reset_all(&mut self, dump: &Dump) {
@@ -880,9 +886,46 @@ impl App {
         }
     }
 
+    fn open_settings(&mut self) {
+        self.start_at_login = settings::starts_at_login();
+        self.settings_dialog = true;
+    }
+
+    /// The keys that work anywhere in the window while no dialog is open.
+    fn shortcuts(&mut self, ui: &mut Ui) {
+        let dialog_open = self.settings_dialog
+            || self.manage_dialog
+            || self.name_dialog.is_some()
+            || self.delete_dialog.is_some()
+            || self.switch_dialog.is_some()
+            || self.confirm != Confirm::None;
+        if dialog_open {
+            return;
+        }
+        let pressed = |shortcut| ui.input_mut(|input| input.consume_shortcut(shortcut));
+
+        if pressed(&SAVE) && self.dump.is_some() {
+            match self.active.as_ref().map(|profile| profile.name.clone()) {
+                Some(name) if self.profile_modified() => {
+                    if let Err(error) = self.save_profile(&name) {
+                        self.fail(error);
+                    }
+                }
+                Some(_) => {}
+                None => self.name_dialog = Some(NameDialog::new(None)),
+            }
+        }
+        if pressed(&PREVIEW) {
+            self.toggle_preview(ui.ctx());
+        }
+        if pressed(&SETTINGS) {
+            self.open_settings();
+        }
+    }
+
     fn top_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("PowerConf C200").strong().size(15.0));
+            ui.label(RichText::new("PowerConf C200").strong().size(theme::TITLE_SIZE));
 
             if self.devices.len() > 1 {
                 let current = self
@@ -921,14 +964,9 @@ impl App {
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Settings").clicked() {
-                    self.start_at_login = settings::starts_at_login();
-                    self.settings_dialog = true;
-                }
-
-                let button = ui.add_enabled(self.dump.is_some(), egui::Button::new("Reset all"));
-                if button.on_hover_text("Restore the factory values").clicked() {
-                    self.confirm = Confirm::ResetAll;
+                let hint = format!("Settings ({})", ui.ctx().format_shortcut(&SETTINGS));
+                if ui.button("⚙ Settings").on_hover_text(hint).clicked() {
+                    self.open_settings();
                 }
 
                 let hint = if self.preview_on {
@@ -936,7 +974,8 @@ impl App {
                 } else {
                     "Show the video from the camera"
                 };
-                let button = egui::Button::new("Preview").selected(self.preview_on);
+                let hint = format!("{hint} ({})", ui.ctx().format_shortcut(&PREVIEW));
+                let button = egui::Button::new("▶ Preview").selected(self.preview_on);
                 if ui.add(button).on_hover_text(hint).clicked() {
                     self.toggle_preview(ui.ctx());
                 }
@@ -972,7 +1011,8 @@ impl App {
     fn no_camera(&self, ui: &mut Ui) {
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() * 0.3);
-            let title = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).size(18.0).strong());
+            let title =
+                |ui: &mut Ui, text: &str| ui.label(RichText::new(text).size(theme::HEADLINE_SIZE).strong());
 
             match &self.problem {
                 None => {
@@ -1011,20 +1051,96 @@ impl App {
         });
     }
 
+    /// What a closed section says about its settings.
+    fn summary(&self, section: &layout::Section, dump: &Dump) -> String {
+        let control = |name: &str| dump.control(name).filter(|control| control.available);
+        let value = |name: &str| control(name).map(|control| self.shown_value(control));
+        let text =
+            |name: &str| control(name).map(|control| layout::describe(control, self.shown_value(control)));
+        let automatic_or = |automatic: bool, manual: Option<String>| {
+            if automatic {
+                "Auto".to_owned()
+            } else {
+                manual.unwrap_or_else(|| "Manual".to_owned())
+            }
+        };
+
+        match section.title {
+            "Framing" => [text("fov"), text("zoom_absolute")]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · "),
+            "Exposure" => automatic_or(
+                value("auto_exposure") != Some(MANUAL_EXPOSURE),
+                text("exposure_time_absolute"),
+            ),
+            "White balance" => automatic_or(
+                value("white_balance_automatic") != Some(0),
+                text("white_balance_temperature"),
+            ),
+            "Focus" => automatic_or(value("focus_automatic_continuous") != Some(0), None),
+            "Flicker" => text("power_line_frequency").unwrap_or_default(),
+            _ => {
+                let changed = section
+                    .controls
+                    .iter()
+                    .filter_map(|name| control(name))
+                    .filter(|control| {
+                        control
+                            .default
+                            .is_some_and(|default| self.shown_value(control) != default)
+                    })
+                    .count();
+                match changed {
+                    0 => "Default".to_owned(),
+                    count => format!("{count} changed"),
+                }
+            }
+        }
+    }
+
     fn sections(&mut self, ui: &mut Ui, dump: &Dump) {
+        let available = |name: &str| dump.control(name).is_some_and(|control| control.available);
+
         for section in layout::SECTIONS {
-            egui::CollapsingHeader::new(RichText::new(section.title).strong())
-                .default_open(true)
-                .show(ui, |ui| {
-                    for &name in section.controls {
-                        if name == "pan_tilt" {
-                            self.pan_tilt_row(ui, dump);
-                        } else if let Some(control) = dump.control(name).filter(|control| control.available) {
-                            self.control_row(ui, control);
-                        }
+            let shown = section.controls.iter().any(|&name| match name {
+                "pan_tilt" => available("pan_absolute") && available("tilt_absolute"),
+                name => available(name),
+            });
+            if !shown {
+                continue;
+            }
+
+            // The header is drawn here, not by egui, so it can show the summary
+            // and so a click on the title opens and closes the section.
+            let id = ui.make_persistent_id(section.title);
+            let mut state =
+                egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
+            let header = ui.horizontal(|ui| {
+                state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
+                let title = egui::Label::new(RichText::new(section.title).strong())
+                    .selectable(false)
+                    .sense(egui::Sense::click());
+                let clicked = ui.add(title).clicked();
+                if !state.is_open() {
+                    ui.weak(self.summary(section, dump));
+                }
+                clicked
+            });
+            if header.inner {
+                state.toggle(ui);
+            }
+            state.show_body_indented(&header.response, ui, |ui| {
+                for &name in section.controls {
+                    if name == "pan_tilt" {
+                        self.pan_tilt_row(ui, dump);
+                    } else if let Some(control) = dump.control(name).filter(|control| control.available) {
+                        self.control_row(ui, control);
                     }
-                    ui.add_space(4.0);
-                });
+                }
+                ui.add_space(4.0);
+            });
         }
     }
 
@@ -1032,15 +1148,22 @@ impl App {
         let enabled = !control.inactive;
         let row = ui.horizontal(|ui| {
             row_label(ui, &control.name);
-            ui.add_enabled_ui(enabled, |ui| match control.name.as_str() {
-                "auto_exposure" => self.manual_exposure(ui, control),
-                "anti_flicker" => self.anti_flicker(ui, control),
-                "fov" => self.segmented(ui, control),
-                _ => match control.kind {
-                    ControlType::Bool => self.switch(ui, control),
-                    ControlType::Int => self.slider(ui, control),
-                    ControlType::Choice => self.combo(ui, control),
-                },
+            ui.add_enabled_ui(enabled, |ui| {
+                // The widgets share one width so the reset buttons form a column.
+                let size = egui::vec2(theme::CONTROL_WIDTH, ui.spacing().interact_size.y);
+                ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_min_width(theme::CONTROL_WIDTH);
+                    match control.name.as_str() {
+                        "auto_exposure" => self.manual_exposure(ui, control),
+                        "anti_flicker" => self.anti_flicker(ui, control),
+                        _ => match control.kind {
+                            ControlType::Bool => self.switch(ui, control),
+                            ControlType::Int => self.slider(ui, control),
+                            ControlType::Choice => self.choice(ui, control),
+                        },
+                    }
+                });
+                self.reset_button(ui, control);
             });
         });
 
@@ -1052,14 +1175,34 @@ impl App {
         }
     }
 
-    fn anti_flicker(&mut self, ui: &mut Ui, control: &Control) {
+    /// Puts a control back to its factory value, where the camera tells it.
+    fn reset_button(&mut self, ui: &mut Ui, control: &Control) {
+        // Automatic exposure is the default, and the one value that cannot be written.
+        let Some(default) = control.default.filter(|_| control.name != "auto_exposure") else {
+            return;
+        };
         let current = self.shown_value(control);
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for frequency in [50, 60] {
-            let selected = frequency == current;
-            if ui.selectable_label(selected, format!("{frequency} Hz")).clicked() && !selected {
-                self.set(control, frequency);
+        let reset = ui.add_enabled(current != default, egui::Button::new("↩").frame(false));
+        let hint = format!("Reset to {}", layout::describe(control, default));
+        if reset.on_hover_text(hint).clicked() {
+            self.set(control, default);
+        }
+    }
+
+    fn anti_flicker(&mut self, ui: &mut Ui, control: &Control) {
+        const FREQUENCIES: [i32; 2] = [50, 60];
+        let current = self.shown_value(control);
+        let selected = FREQUENCIES.iter().position(|&frequency| frequency == current);
+
+        let labels = FREQUENCIES.map(|frequency| format!("{frequency} Hz"));
+        if let Some(index) = widgets::segmented(ui, &labels, selected) {
+            if selected != Some(index) {
+                self.set(control, FREQUENCIES[index]);
             }
+        }
+        if selected.is_none() {
+            ui.weak("not set here yet")
+                .on_hover_text("The camera cannot tell which one it uses. Choose one to set it.");
         }
     }
 
@@ -1086,47 +1229,45 @@ impl App {
         ui.add(
             egui::DragValue::new(&mut value)
                 .range(min..=max)
-                .speed(f64::from(step)),
+                .speed(f64::from(step))
+                .custom_formatter(|number, _| layout::format_value(&control.name, number.round() as i32))
+                .custom_parser(|text| layout::parse_value(&control.name, text)),
         );
-
-        if let Some(default) = control.default {
-            let reset = ui.add_enabled(current != default, egui::Button::new("↩").frame(false));
-            if reset.on_hover_text(format!("Reset to {default}")).clicked() {
-                value = default;
-            }
-        }
 
         if value != current {
             self.set(control, value);
         }
     }
 
-    fn segmented(&mut self, ui: &mut Ui, control: &Control) {
+    /// A few choices sit side by side; a long list goes in a menu.
+    fn choice(&mut self, ui: &mut Ui, control: &Control) {
+        if control.choices.len() > 4 {
+            self.combo(ui, control);
+            return;
+        }
         let current = self.shown_value(control);
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for choice in &control.choices {
-            let text = format!("{} {}°", capitalised(&choice.label), choice.value);
-            if ui.selectable_label(choice.value == current, text).clicked() && choice.value != current {
-                self.set(control, choice.value);
+        let selected = control.choices.iter().position(|choice| choice.value == current);
+        let labels: Vec<String> = control
+            .choices
+            .iter()
+            .map(|choice| layout::choice_label(&control.name, choice))
+            .collect();
+
+        if let Some(index) = widgets::segmented(ui, &labels, selected) {
+            if selected != Some(index) {
+                self.set(control, control.choices[index].value);
             }
         }
     }
 
     fn combo(&mut self, ui: &mut Ui, control: &Control) {
         let current = self.shown_value(control);
-        let selected = control
-            .choices
-            .iter()
-            .find(|choice| choice.value == current)
-            .map_or_else(|| current.to_string(), |choice| choice.label.clone());
-
         egui::ComboBox::from_id_salt(&control.name)
-            .selected_text(selected)
+            .selected_text(layout::describe(control, current))
             .show_ui(ui, |ui| {
                 for choice in &control.choices {
-                    if ui
-                        .selectable_label(choice.value == current, &choice.label)
-                        .clicked()
+                    let label = layout::choice_label(&control.name, choice);
+                    if ui.selectable_label(choice.value == current, label).clicked()
                         && choice.value != current
                     {
                         self.set(control, choice.value);
@@ -1221,22 +1362,11 @@ impl App {
             ),
         };
 
-        let modal = egui::Modal::new(egui::Id::unique("confirm")).show(ui.ctx(), |ui| {
-            ui.set_width(320.0);
-            ui.label(RichText::new(title).strong().size(15.0));
-            ui.label(body);
-            ui.add_space(6.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let confirmed = ui
-                    .add(egui::Button::new(RichText::new(action).color(Color32::WHITE)).fill(theme::ACCENT))
-                    .clicked();
-                let cancelled = ui.button("Cancel").clicked();
-                (confirmed, cancelled)
-            })
-            .inner
-        });
-
-        let (confirmed, cancelled) = modal.inner;
+        let Some(confirmed) =
+            widgets::confirm(ui.ctx(), "confirm", title, body, widgets::primary_button(action))
+        else {
+            return;
+        };
         if confirmed {
             match self.confirm {
                 Confirm::ManualExposure => {
@@ -1248,16 +1378,64 @@ impl App {
                 Confirm::None => {}
             }
         }
-        if confirmed || cancelled || modal.should_close() {
-            self.confirm = Confirm::None;
-        }
+        self.confirm = Confirm::None;
     }
 
     fn toggle_preview(&mut self, ctx: &egui::Context) {
         self.preview_on = !self.preview_on;
-        let height = ctx.content_rect().height();
-        let size = egui::vec2(window_width(self.preview_on), height);
-        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        self.geometry.preview = self.preview_on;
+        // Until the window has its new width, the old one belongs to the other state.
+        self.geometry_hold = Instant::now() + RESIZE_TIME;
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(self.geometry.size().into()));
+    }
+
+    /// Follows the size of the window and writes it down once it stops changing.
+    fn track_geometry(&mut self, ctx: &egui::Context) {
+        if !self.remember_geometry {
+            return;
+        }
+        // A maximised window says nothing about the size to open with.
+        let filling = ctx.input(|input| {
+            let viewport = input.viewport();
+            viewport.maximized == Some(true) || viewport.fullscreen == Some(true)
+        });
+        if !filling && Instant::now() >= self.geometry_hold {
+            let size = ctx.content_rect().size();
+            self.geometry.height = size.y;
+            if self.preview_on {
+                self.geometry.preview_width = size.x;
+            } else {
+                self.geometry.width = size.x;
+            }
+        }
+
+        if self.geometry == self.geometry_saved {
+            self.geometry_changed = None;
+            return;
+        }
+        match self.geometry_changed {
+            Some((geometry, since)) if geometry == self.geometry => {
+                match RESIZE_TIME.checked_sub(since.elapsed()) {
+                    Some(left) => ctx.request_repaint_after(left),
+                    None => self.save_geometry(),
+                }
+            }
+            _ => {
+                self.geometry_changed = Some((self.geometry, Instant::now()));
+                ctx.request_repaint_after(RESIZE_TIME);
+            }
+        }
+    }
+
+    fn save_geometry(&mut self) {
+        self.geometry_changed = None;
+        if self.remember_geometry && self.geometry != self.geometry_saved {
+            // Not worth a message: the window only opens at its usual size next time.
+            if let Err(error) = crate::window::save(&self.geometry) {
+                eprintln!("{error}");
+            }
+            self.geometry_saved = self.geometry;
+        }
     }
 
     /// Starts, restarts or stops the capture so it follows the switch and the camera.
@@ -1387,17 +1565,12 @@ fn copyable(ui: &mut Ui, command: &str) {
     }
 }
 
-fn capitalised(text: &str) -> String {
-    let mut characters = text.chars();
-    characters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(characters).collect()
-    })
-}
-
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.handle_events();
         self.sync_settings();
+        self.track_geometry(ui.ctx());
+        self.shortcuts(ui);
         self.expire_status(ui.ctx());
 
         let padded =
@@ -1442,5 +1615,9 @@ impl eframe::App for App {
         self.dump = dump;
 
         self.take_screenshot(&ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_geometry();
     }
 }

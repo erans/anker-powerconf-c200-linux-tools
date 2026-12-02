@@ -9,6 +9,7 @@ mod profiles;
 mod settings;
 mod theme;
 mod widgets;
+mod window;
 
 use std::path::PathBuf;
 
@@ -64,14 +65,22 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    // A picture of the window always shows it at the same size.
+    let mut geometry = if screenshot.is_some() {
+        window::Geometry::default()
+    } else {
+        window::load()
+    };
+    geometry.preview |= preview;
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Anker PowerConf C200")
             // The id ties the window to its desktop entry, which Flatpak renames.
             .with_app_id(flatpak::app_id().unwrap_or_else(|| "anker-c200-ui".to_owned()))
-            .with_inner_size([app::window_width(preview), 760.0])
-            .with_min_inner_size([400.0, 320.0]),
-        // The width follows the preview switch, so it is not remembered.
+            .with_inner_size(geometry.size())
+            .with_min_inner_size(window::MIN_SIZE),
+        // The window keeps its own record: one width for each state of the preview.
         persist_window: false,
         ..Default::default()
     };
@@ -79,7 +88,7 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "anker-c200-ui",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, preview, profile)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, geometry, profile)))),
     )
 }
 

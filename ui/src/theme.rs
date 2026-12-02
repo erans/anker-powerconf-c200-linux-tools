@@ -7,6 +7,17 @@ pub const WARNING: Color32 = Color32::from_rgb(214, 137, 16);
 pub const ERROR: Color32 = Color32::from_rgb(214, 69, 65);
 
 pub const LABEL_WIDTH: f32 = 132.0;
+/// Room for the widget of a control, so the reset buttons line up after it.
+pub const CONTROL_WIDTH: f32 = 224.0;
+/// Text size of dialog titles and of the application name.
+pub const TITLE_SIZE: f32 = 15.0;
+/// Text size of the message shown in place of the controls.
+pub const HEADLINE_SIZE: f32 = 18.0;
+pub const DIALOG_WIDTH: f32 = 320.0;
+/// For dialogs with longer rows.
+pub const WIDE_DIALOG_WIDTH: f32 = 340.0;
+/// Space between the text of a dialog and its buttons.
+pub const DIALOG_GAP: f32 = 6.0;
 pub const PANEL_WIDTH: f32 = 440.0;
 /// Width given to the video when the preview is turned on.
 pub const PREVIEW_WIDTH: f32 = 860.0;

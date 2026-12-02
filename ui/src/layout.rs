@@ -1,4 +1,6 @@
-//! How the camera controls are named and grouped in the window.
+//! How the camera controls are named, grouped and worded in the window.
+
+use crate::backend::{Choice, Control, ControlType};
 
 pub struct Section {
     pub title: &'static str,
@@ -51,8 +53,6 @@ pub fn label(name: &str) -> &str {
         "contrast" => "Contrast",
         "saturation" => "Saturation",
         "sharpness" => "Sharpness",
-        "gamma" => "Gamma",
-        "hue" => "Hue",
         "hdr" => "HDR",
         "auto_exposure" => "Manual exposure",
         "exposure_time_absolute" => "Exposure time",
@@ -63,6 +63,63 @@ pub fn label(name: &str) -> &str {
         "power_line_frequency" => "Power line",
         "anti_flicker" => "Anti-flicker",
         other => other,
+    }
+}
+
+/// How a number is shown: the factor from the camera's unit, the decimals
+/// worth showing and the unit itself.
+fn unit(name: &str) -> (f64, usize, &'static str) {
+    match name {
+        "white_balance_temperature" => (1.0, 0, " K"),
+        // The camera counts in tenths of a millisecond.
+        "exposure_time_absolute" => (0.1, 1, " ms"),
+        // 100 is no zoom.
+        "zoom_absolute" => (0.01, 2, "×"),
+        _ => (1.0, 0, ""),
+    }
+}
+
+/// A value of a numeric control with its unit, such as `4500 K`.
+pub fn format_value(name: &str, value: i32) -> String {
+    let (factor, decimals, suffix) = unit(name);
+    format!("{:.decimals$}{suffix}", f64::from(value) * factor)
+}
+
+/// Reads back what `format_value` writes, with or without the unit.
+pub fn parse_value(name: &str, text: &str) -> Option<f64> {
+    let (factor, _, _) = unit(name);
+    let number = text
+        .trim()
+        .trim_end_matches(|character: char| !character.is_ascii_digit())
+        .replace(',', ".");
+    number.parse::<f64>().ok().map(|value| (value / factor).round())
+}
+
+pub fn capitalised(text: &str) -> String {
+    let mut characters = text.chars();
+    characters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(characters).collect()
+    })
+}
+
+/// The text for one of the choices of a control.
+pub fn choice_label(name: &str, choice: &Choice) -> String {
+    match name {
+        "fov" => format!("{} {}°", capitalised(&choice.label), choice.value),
+        _ => capitalised(&choice.label),
+    }
+}
+
+/// A value of any control in words, for hints and summaries.
+pub fn describe(control: &Control, value: i32) -> String {
+    match control.kind {
+        ControlType::Bool => if value != 0 { "on" } else { "off" }.to_owned(),
+        ControlType::Int => format_value(&control.name, value),
+        ControlType::Choice => control
+            .choices
+            .iter()
+            .find(|choice| choice.value == value)
+            .map_or_else(|| value.to_string(), |choice| choice_label(&control.name, choice)),
     }
 }
 
@@ -101,5 +158,38 @@ pub fn not_applied_hint(name: &str) -> &'static str {
     match name {
         "horizontal_flip" => "Mirror only changes while the camera is in use by an application",
         _ => "The camera kept its previous value",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shows_values_with_their_unit() {
+        assert_eq!(format_value("white_balance_temperature", 4500), "4500 K");
+        assert_eq!(format_value("exposure_time_absolute", 156), "15.6 ms");
+        assert_eq!(format_value("zoom_absolute", 175), "1.75×");
+        assert_eq!(format_value("brightness", 50), "50");
+    }
+
+    #[test]
+    fn reads_values_back() {
+        assert_eq!(parse_value("white_balance_temperature", "5000 K"), Some(5000.0));
+        assert_eq!(parse_value("exposure_time_absolute", "15.6 ms"), Some(156.0));
+        assert_eq!(parse_value("exposure_time_absolute", "20"), Some(200.0));
+        assert_eq!(parse_value("zoom_absolute", "2,5×"), Some(250.0));
+        assert_eq!(parse_value("brightness", " 42 "), Some(42.0));
+        assert_eq!(parse_value("brightness", "many"), None);
+    }
+
+    #[test]
+    fn names_the_choices() {
+        let wide = Choice {
+            value: 95,
+            label: "wide".into(),
+        };
+        assert_eq!(choice_label("fov", &wide), "Wide 95°");
+        assert_eq!(choice_label("power_line_frequency", &wide), "Wide");
     }
 }
