@@ -1,0 +1,56 @@
+# Build, test e release
+
+## Requisiti
+
+- Compilatore C11 (`cc`, `gcc` o `clang`) e `make`.
+- Header del kernel Linux (`linux/videodev2.h`, `linux/uvcvideo.h`, `linux/usb/video.h`),
+  di norma nel pacchetto `linux-libc-dev`.
+- Nessuna libreria esterna.
+
+## Comandi
+
+| Comando | Effetto |
+| --- | --- |
+| `make` | Compila `build/anker-powerconf-c200-linux-tools` |
+| `make test` | Compila ed esegue `build/test_c200_fov` |
+| `make clean` | Rimuove `build/` |
+| `make CC=aarch64-linux-gnu-gcc` | Cross-compilazione ARM64 |
+
+Flag: `-O2 -Wall -Wextra -Werror -std=c11`. Ogni warning blocca la build.
+Tutti i sorgenti vengono compilati in un solo comando, senza file oggetto intermedi.
+
+I test usano `assert` e non richiedono la camera: escono con 0 e senza output se passano.
+
+## Permessi
+
+Il programma apre il device in lettura e scrittura. Serve l'accesso a `/dev/videoN`:
+appartenenza al gruppo `video`, oppure la ACL che `systemd-logind` assegna all'utente della
+sessione grafica. Non serve `root`.
+
+## CI (GitHub Actions)
+
+| Workflow | Innesco | Cosa fa |
+| --- | --- | --- |
+| `build.yml` | push su `main`, pull request | `make test`, poi build amd64 e arm64 con upload degli artifact |
+| `create-tag.yml` | manuale, input `version` (es. `v0.1.0`) | Valida il formato e crea il tag annotato |
+| `release.yml` | push di un tag `v*` | Esegue `scripts/package-release.sh` per amd64 e arm64 e crea la release GitHub |
+
+`create-tag.yml` richiede il secret `RELEASE_TOKEN` (PAT o token di GitHub App): un tag creato
+con il `GITHUB_TOKEN` predefinito non farebbe partire `release.yml`. Sul fork il secret va
+configurato di nuovo.
+
+## Pacchetto di release
+
+`scripts/package-release.sh <versione> <amd64|arm64> [compilatore]`:
+
+1. `make clean`, `make test`, `make CC=<compilatore>`.
+2. Crea `dist/anker-powerconf-c200-linux-tools-<versione>-linux-<arch>/` con binario, `README.md`
+   e `LICENSE`.
+3. Produce `.tar.gz` e `.tar.gz.sha256`.
+
+I test vengono compilati con il compilatore nativo anche nella build arm64.
+
+## Da aggiornare con la UI
+
+- Il pacchetto contiene solo il binario CLI: la UI andrà aggiunta a `package-release.sh`.
+- Il link "GitHub Releases" nel README punta al repository originale `erans/...`.
