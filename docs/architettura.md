@@ -19,7 +19,8 @@ tests/
   test_c200_fov.c               test delle funzioni pure del FOV
   test_c200_core.c              test di registro, booleani, preset e JSON
 scripts/
-  package-release.sh            build + tarball + sha256
+  package-release.sh            build + tarball, .deb, AppImage + sha256
+packaging/                      file .desktop, icona, metainfo AppStream, install.sh
 .github/workflows/              build.yml, create-tag.yml, release.yml
 Makefile
 ```

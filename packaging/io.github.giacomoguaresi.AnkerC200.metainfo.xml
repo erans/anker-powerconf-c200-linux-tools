@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.giacomoguaresi.AnkerC200</id>
+  <name>Anker PowerConf C200</name>
+  <summary>Adjust the Anker PowerConf C200 webcam</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.giacomoguaresi">
+    <name>Giacomo Guaresi</name>
+  </developer>
+  <description>
+    <p>
+      Settings for the Anker PowerConf C200 webcam on Linux: field of view, zoom, pan and tilt,
+      picture, exposure, white balance and focus, with a live preview.
+    </p>
+    <p>
+      Settings can be saved as profiles, applied from the system tray and restored when the
+      camera is connected. This is an unofficial tool and is not affiliated with Anker.
+    </p>
+  </description>
+  <launchable type="desktop-id">anker-c200-ui.desktop</launchable>
+  <url type="homepage">https://github.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI</url>
+  <url type="bugtracker">https://github.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The camera controls</caption>
+      <image>https://raw.githubusercontent.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI/main/docs/images/window.png</image>
+    </screenshot>
+  </screenshots>
+  <provides>
+    <binary>anker-c200-ui</binary>
+    <binary>anker-powerconf-c200-linux-tools</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

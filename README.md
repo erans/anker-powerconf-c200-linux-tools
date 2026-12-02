@@ -1,8 +1,61 @@
 # anker-powerconf-c200-linux
 
-Linux CLI tools for the Anker PowerConf C200 webcam.
+Linux tools for the Anker PowerConf C200 webcam: a graphical settings window and the command-line utility it is built on.
 
-This project reverse engineers the vendor camera controls used by the official Anker app and exposes them as a small command-line utility for Linux.
+This project reverse engineers the vendor camera controls used by the official Anker app. It is a fork of [erans/anker-powerconf-c200-linux-tools](https://github.com/erans/anker-powerconf-c200-linux-tools), which provides the command-line utility; the fork adds the graphical interface. It is unofficial and not affiliated with Anker.
+
+![The settings window](docs/images/window.png)
+
+## Install
+
+Download a package from the [Releases page](https://github.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI/releases). Packages exist for `amd64` and `arm64`.
+
+Debian, Ubuntu and derivatives:
+
+```sh
+sudo apt install ./anker-c200-ui_<version>_amd64.deb
+```
+
+Any distribution, without installing:
+
+```sh
+chmod +x anker-c200-ui-<version>-x86_64.AppImage
+./anker-c200-ui-<version>-x86_64.AppImage
+```
+
+Any distribution, from the tarball, into `~/.local`:
+
+```sh
+tar -xzf anker-powerconf-c200-linux-tools-<version>-linux-amd64.tar.gz
+cd anker-powerconf-c200-linux-tools-<version>-linux-amd64
+./install.sh              # ./install.sh --uninstall removes it again
+```
+
+Then start **Anker PowerConf C200** from the application menu, or run `anker-c200-ui`.
+
+Your user needs access to the camera device. On most desktops this is automatic; otherwise add yourself to the `video` group.
+
+## Graphical interface
+
+- Field of view, zoom, pan and tilt, mirror, picture, exposure, white balance, focus and flicker controls, applied as you move them.
+- **Preview** shows the camera video beside the controls. It needs the camera to be free: close other applications that are using it.
+- **Profiles** save the current settings under a name. The window shows when the settings differ from the profile in use.
+- A **tray icon** stays after the window is closed, with a menu to apply a profile or a field of view. Use *Quit* in that menu to exit.
+- The profile in use is applied again when the camera is connected, and at login if you turn on *Start in the tray at login* in the settings.
+
+Things to know about this camera:
+
+- Manual exposure is one way: the camera returns to automatic exposure only when it is unplugged and plugged in again. The window asks before switching.
+- Mirror and HDR take effect only while the camera is in use, for example with the preview on.
+
+Command-line options of `anker-c200-ui`:
+
+| Option | Effect |
+| --- | --- |
+| `--apply <profile>` | Apply a profile and exit, without a window |
+| `--profile <profile>` | Open the window and apply a profile |
+| `--preview` | Open the window with the video shown |
+| `--hidden` | Start in the tray only |
 
 ## Status
 
@@ -76,11 +129,11 @@ Other confirmed vendor selectors currently wired into the CLI:
 
 ## Releases
 
-Prebuilt binaries are published on the GitHub Releases page:
+Prebuilt packages are published on the GitHub Releases page:
 
-- [GitHub Releases](https://github.com/erans/anker-powerconf-c200-linux-tools/releases)
+- [GitHub Releases](https://github.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI/releases)
 
-Download the release tarball for your architecture if you do not want to build from source.
+See [Install](#install) above.
 
 ## Build
 
@@ -94,15 +147,20 @@ Run tests:
 make test
 ```
 
-## Graphical interface
-
-A window with every control lives in `ui/` (Rust and egui). It is work in progress; the plan is in
-[docs/roadmap.md](docs/roadmap.md).
+Build and run the graphical interface, which lives in `ui/` (Rust and egui) and needs `cargo`:
 
 ```sh
 make
 cd ui && cargo run --release
 ```
+
+Build the release packages into `dist/`:
+
+```sh
+./scripts/package-release.sh v0.1.0 amd64
+```
+
+Developer documentation, in Italian, is in [docs/](docs/README.md).
 
 ## Usage
 

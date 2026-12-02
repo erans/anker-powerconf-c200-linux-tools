@@ -9,3 +9,4 @@ AnkerWork_Official.dmg
 *.core
 core
 ui/target/
+.tools/

@@ -60,24 +60,45 @@ sessione grafica. Non serve `root`.
 | --- | --- | --- |
 | `build.yml` | push su `main`, pull request | `make test`, controlli della UI (`fmt`, `clippy`, `test`), poi build del CLI amd64 e arm64 con upload degli artifact |
 | `create-tag.yml` | manuale, input `version` (es. `v0.1.0`) | Valida il formato e crea il tag annotato |
-| `release.yml` | push di un tag `v*` | Esegue `scripts/package-release.sh` per amd64 e arm64 e crea la release GitHub |
+| `release.yml` | push di un tag `v*` | Esegue `scripts/package-release.sh` per amd64 e arm64 su Ubuntu 22.04 e crea la release GitHub con tarball, `.deb`, AppImage e checksum |
 
 `create-tag.yml` richiede il secret `RELEASE_TOKEN` (PAT o token di GitHub App): un tag creato
 con il `GITHUB_TOKEN` predefinito non farebbe partire `release.yml`. Sul fork il secret va
 configurato di nuovo.
 
-## Pacchetto di release
+## Pacchetti di release
 
-`scripts/package-release.sh <versione> <amd64|arm64> [compilatore]`:
+`scripts/package-release.sh <versione> <amd64|arm64> [compilatore]` compila CLI e UI e scrive in `dist/`:
 
-1. `make clean`, `make test`, `make CC=<compilatore>`.
-2. Crea `dist/anker-powerconf-c200-linux-tools-<versione>-linux-<arch>/` con binario, `README.md`
-   e `LICENSE`.
-3. Produce `.tar.gz` e `.tar.gz.sha256`.
+| File | Contenuto |
+| --- | --- |
+| `anker-powerconf-c200-linux-tools-<versione>-linux-<arch>.tar.gz` | I due binari, `install.sh`, file `.desktop`, icona, metainfo, `README.md`, `LICENSE` |
+| `anker-c200-ui_<versione>_<arch>.deb` | Installa in `/usr`: binari, voce di menu, icona, metainfo |
+| `anker-c200-ui-<versione>-<x86_64\|aarch64>.AppImage` | Un solo file eseguibile con entrambi i binari |
+| `*.sha256` | Un checksum per ogni file |
 
-I test vengono compilati con il compilatore nativo anche nella build arm64.
+Passi dello script: `make clean`, `make test`, `make CC=<compilatore>`, poi
+`cargo build --release --locked --target <target Rust>` usando lo stesso compilatore come linker.
+Per arm64 servono `gcc-aarch64-linux-gnu` e `rustup target add aarch64-unknown-linux-gnu`.
+I test C vengono compilati con il compilatore nativo anche nella build arm64.
 
-## Da aggiornare con la UI
+L'AppImage richiede di scaricare `appimagetool` e il runtime per l'architettura di destinazione, che
+lo script salva in `.tools/`. Con `APPIMAGE=0` viene saltata.
 
-- Il pacchetto contiene solo il binario CLI: la UI andrà aggiunta a `package-release.sh`.
-- Il link "GitHub Releases" nel README punta al repository originale `erans/...`.
+Il binario della UI dipende a link time solo dalla libc; Wayland, X11, xkbcommon ed EGL vengono
+caricati a runtime dal sistema. Per questo l'AppImage non include librerie, e il `.deb` le dichiara
+come dipendenze. La release viene compilata su Ubuntu 22.04 perché i binari funzionano solo con una
+glibc uguale o più recente di quella di build (2.35).
+
+`packaging/install.sh`, incluso nel tarball, installa in `~/.local` (o in `PREFIX`) e con
+`--uninstall` rimuove gli stessi file.
+
+I file in `packaging/` si controllano con `desktop-file-validate` e
+`appstreamcli validate --no-net`.
+
+### Stato delle verifiche
+
+- Tarball e `.deb` amd64: costruiti in locale; verificati contenuto, checksum, installazione ed
+  esecuzione da un prefisso di prova con `install.sh`.
+- Installazione del `.deb` con `apt`: da provare.
+- AppImage e pacchetti arm64: mai costruiti; il primo riscontro sarà il workflow di release.

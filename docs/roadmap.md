@@ -102,7 +102,8 @@ Aggiornato al 2026-12-03.
 | 4 — Anteprima video | Completata: 1280x720 a 30 fps, controlli scrivibili durante il video, camera rilasciata allo spegnimento. La finestra non cambia larghezza se il gestore delle finestre la impone |
 | 5 — Profili | Completata |
 | 6 — Tray e ripristino automatico | Scritta e verificata su KDE Wayland, tranne il ripristino allo scollegamento fisico e la finestra delle impostazioni, da provare a mano. Un secondo avvio riapre la finestra se è chiusa, ma non può portarla in primo piano se è già aperta: Wayland non lo consente |
-| 7–8 | Da fare |
+| 7 — Pacchetti nativi | Scritta. Tarball e `.deb` amd64 costruiti e controllati in locale. Da provare: installazione del `.deb` con `apt`, AppImage e pacchetti arm64, che non sono mai stati costruiti |
+| 8 | Da fare |
 
 Esiti delle verifiche dell'iterazione 0: [controlli.md](controlli.md#comportamenti-verificati-sul-device).
 Hanno cambiato il progetto in tre punti:

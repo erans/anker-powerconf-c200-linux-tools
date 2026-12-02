@@ -97,7 +97,12 @@ pub fn set_start_at_login(enabled: bool) -> Result<(), String> {
         };
     }
 
-    let program = std::env::current_exe().map_err(failed)?;
+    // Inside an AppImage the running program is a temporary mount; the
+    // file to start is the AppImage itself.
+    let program = match std::env::var_os("APPIMAGE") {
+        Some(appimage) => PathBuf::from(appimage),
+        None => std::env::current_exe().map_err(failed)?,
+    };
     let entry = autostart_entry(&program.to_string_lossy());
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(failed)?;

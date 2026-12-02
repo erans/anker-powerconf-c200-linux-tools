@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Anker PowerConf C200
+GenericName=Webcam Settings
+Comment=Adjust the Anker PowerConf C200 webcam
+Exec=anker-c200-ui
+Icon=anker-c200-ui
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=webcam;camera;anker;c200;
+StartupWMClass=anker-c200-ui
