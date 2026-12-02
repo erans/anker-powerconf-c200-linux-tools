@@ -18,7 +18,7 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         title: "Image",
-        controls: &["brightness", "contrast", "saturation", "sharpness", "hue", "hdr"],
+        controls: &["brightness", "contrast", "saturation", "sharpness", "hdr"],
     },
     Section {
         title: "Exposure",
