@@ -1,38 +1,76 @@
-# anker-powerconf-c200-linux
+<div align="center">
 
-Linux tools for the Anker PowerConf C200 webcam: a graphical settings window and the command-line utility it is built on.
+<img src="packaging/anker-c200-ui.svg" width="96" alt="">
 
-This project reverse engineers the vendor camera controls used by the official Anker app. It is a fork of [erans/anker-powerconf-c200-linux-tools](https://github.com/erans/anker-powerconf-c200-linux-tools), which provides the command-line utility; the fork adds the graphical interface. It is unofficial and not affiliated with Anker.
+# Anker PowerConf C200 for Linux
 
-![The settings window](docs/images/window.png)
+**Camera settings for the Anker PowerConf C200 webcam on Linux:<br>a desktop window, a tray icon and a command-line tool.**
+
+[![Release](https://img.shields.io/github/v/release/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI)](https://github.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI/releases/latest)
+[![Build](https://github.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI/actions/workflows/build.yml/badge.svg)](https://github.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform: Linux](https://img.shields.io/badge/platform-Linux-informational)
+
+[Install](#install) · [Features](#features) · [Command line](#command-line) · [Build](#build-from-source) · [Credits](#credits)
+
+<img src="docs/images/window.png" width="640" alt="The settings window">
+
+</div>
+
+Anker ships its camera software for Windows and macOS only. On Linux the C200 works as a normal webcam, but the settings that matter most, such as the field of view and HDR, are out of reach of the usual tools. This project makes them available.
+
+> [!NOTE]
+> This is an unofficial community project. It is not affiliated with or endorsed by Anker.
+
+## Features
+
+- **Every camera setting in one window**: field of view (65°, 78°, 95°), zoom, pan and tilt, mirror, brightness, contrast, saturation, sharpness, HDR, exposure, white balance, focus and anti-flicker. Changes apply as you move the controls.
+- **Live preview** beside the controls, so you see what you change.
+- **Profiles**: save a set of settings under a name and switch between them.
+- **Tray icon**: apply a profile or a field of view without opening the window.
+- **Automatic restore**: the profile in use is applied again when the camera is plugged in, and at login if you want.
+- **Light and dark theme**, following the desktop or chosen by hand.
+- **Command-line tool** for scripts, with JSON output.
+
+Tested with the PowerConf C200, USB id `291a:3369`, on KDE Plasma (Wayland).
 
 ## Install
 
-Download a package from the [Releases page](https://github.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI/releases). Packages exist for `amd64` and `arm64`.
+Download a package from the [latest release](https://github.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI/releases/latest). Packages exist for `amd64` (x86_64) and `arm64` (aarch64).
 
-Debian, Ubuntu and derivatives:
+<details open>
+<summary><b>Debian, Ubuntu and derivatives</b></summary>
 
 ```sh
 sudo apt install ./anker-c200-ui_<version>_amd64.deb
 ```
 
-Any distribution, as a Flatpak (the runtime comes from Flathub):
+</details>
+
+<details>
+<summary><b>Flatpak</b></summary>
 
 ```sh
 flatpak install --user ./anker-c200-ui-<version>-x86_64.flatpak
 flatpak run io.github.giacomoguaresi.AnkerC200
 ```
 
-The Flatpak keeps its own profiles and settings, under `~/.var/app/io.github.giacomoguaresi.AnkerC200/`. Inside it the command-line tool is `flatpak run --command=anker-powerconf-c200-linux-tools io.github.giacomoguaresi.AnkerC200`.
+The runtime is downloaded from Flathub. The Flatpak keeps its own profiles and settings, separate from the other packages.
 
-Any distribution, without installing:
+</details>
+
+<details>
+<summary><b>AppImage</b> (nothing to install)</summary>
 
 ```sh
 chmod +x anker-c200-ui-<version>-x86_64.AppImage
 ./anker-c200-ui-<version>-x86_64.AppImage
 ```
 
-Any distribution, from the tarball, into `~/.local`:
+</details>
+
+<details>
+<summary><b>Tarball</b> (any distribution, into <code>~/.local</code>)</summary>
 
 ```sh
 tar -xzf anker-powerconf-c200-linux-tools-<version>-linux-amd64.tar.gz
@@ -40,24 +78,23 @@ cd anker-powerconf-c200-linux-tools-<version>-linux-amd64
 ./install.sh              # ./install.sh --uninstall removes it again
 ```
 
+</details>
+
 Then start **Anker PowerConf C200** from the application menu, or run `anker-c200-ui`.
 
 Your user needs access to the camera device. On most desktops this is automatic; otherwise add yourself to the `video` group.
 
-## Graphical interface
+## Using it
 
-- Field of view, zoom, pan and tilt, mirror, picture, exposure, white balance, focus and flicker controls, applied as you move them.
-- **Preview** shows the camera video beside the controls. It needs the camera to be free: close other applications that are using it.
-- **Profiles** save the current settings under a name. The window shows when the settings differ from the profile in use.
-- A **tray icon** stays after the window is closed, with a menu to apply a profile or a field of view. Use *Quit* in that menu to exit.
-- The profile in use is applied again when the camera is connected, and at login if you turn on *Start in the tray at login* in the settings.
+Closing the window leaves the tray icon running; choose *Quit* in its menu to exit. This and the start at login are in *Settings*.
 
-Things to know about this camera:
+Three things about this camera are worth knowing:
 
-- Manual exposure is one way: the camera returns to automatic exposure only when it is unplugged and plugged in again. The window asks before switching.
-- Mirror and HDR take effect only while the camera is in use, for example with the preview on.
+- **Manual exposure is one way.** The camera goes back to automatic exposure only when it is unplugged and plugged in again. The window asks before switching.
+- **Mirror and HDR** take effect only while the camera is in use, for example with the preview on.
+- **The preview needs the camera to be free.** Close other applications that are using it. The other controls work while the camera is in use elsewhere, for example during a call.
 
-Command-line options of `anker-c200-ui`:
+The window has a few options for shortcuts and scripts:
 
 | Option | Effect |
 | --- | --- |
@@ -67,163 +104,47 @@ Command-line options of `anker-c200-ui`:
 | `--hidden` | Start in the tray only |
 | `--start-at-login <on\|off>` | Turn the start at login on or off and exit |
 
-## Status
+## Command line
 
-Confirmed on an Anker PowerConf C200 with USB VID:PID `291a:3369`.
-
-The current binary is:
+Every package also installs `anker-powerconf-c200-linux-tools`, the tool the window is built on.
 
 ```sh
-./build/anker-powerconf-c200-linux-tools
+anker-powerconf-c200-linux-tools list-controls        # what can be changed
+anker-powerconf-c200-linux-tools get fov
+anker-powerconf-c200-linux-tools set fov wide         # narrow, medium, wide
+anker-powerconf-c200-linux-tools set hdr on
+anker-powerconf-c200-linux-tools set brightness 60
+anker-powerconf-c200-linux-tools dump                 # every control as JSON
 ```
 
-## Features
+The first connected C200 is used. Add `--device /dev/videoN` to choose another, and `--json` to get JSON from `set`.
 
-- Read and set the vendor FOV presets on Linux
-- Access additional vendor-only controls that are not exposed as normal V4L2 controls
-- Access standard V4L2/UVC controls through the same CLI
+## Build from source
 
-Currently exposed controls:
-
-- `fov`
-- `hdr`
-- `horizontal_flip`
-- `vertical_screen`
-- `anti_flicker`
-- `brightness`
-- `contrast`
-- `saturation`
-- `hue`
-- `white_balance_automatic`
-- `gamma`
-- `power_line_frequency`
-- `white_balance_temperature`
-- `sharpness`
-- `auto_exposure`
-- `exposure_time_absolute`
-- `pan_absolute`
-- `tilt_absolute`
-- `focus_absolute`
-- `focus_automatic_continuous`
-- `zoom_absolute`
-
-## Reverse Engineering Notes
-
-The C200 uses a UVC Extension Unit for at least some vendor-specific camera controls.
-
-Confirmed FOV control path:
-
-- Unit ID: `0x06`
-- Selector: `0x10`
-- Linux `GET_INFO`: `0x03`
-- Linux `GET_LEN`: `60`
-
-FOV payload layout:
-
-- bytes `0..1`: `0x0100` little-endian when setting
-- bytes `2..3`: FOV value as `uint16_le`
-- byte `4`: `0x00`
-
-Known FOV presets:
-
-- `65`: narrow
-- `78`: medium
-- `95`: wide
-
-Other confirmed vendor selectors currently wired into the CLI:
-
-- `0x0a`: `vertical_screen`
-- `0x11`: `horizontal_flip`
-- `0x12`: `anti_flicker`
-- `0x13`: `hdr`
-
-## Releases
-
-Prebuilt packages are published on the GitHub Releases page:
-
-- [GitHub Releases](https://github.com/GiacomoGuaresi/anker-powerconf-c200-linux-tools-UI/releases)
-
-See [Install](#install) above.
-
-## Build
+You need a C compiler, `make`, and Rust with `cargo` for the window.
 
 ```sh
-make
-```
-
-Run tests:
-
-```sh
+make                              # the command-line tool, in build/
 make test
+cd ui && cargo run --release      # the window
 ```
 
-Build and run the graphical interface, which lives in `ui/` (Rust and egui) and needs `cargo`:
+Release packages are built with `./scripts/package-release.sh <version> <amd64|arm64>` and `./scripts/package-flatpak.sh <version>`.
 
-```sh
-make
-cd ui && cargo run --release
-```
+## How it works
 
-Build the release packages into `dist/`:
+The field of view, HDR, mirror and anti-flicker settings are not standard webcam controls: the camera exposes them through a vendor-specific UVC extension unit, which was worked out by studying the official application. The command-line tool, written in C, sends those requests and the standard V4L2 controls through the same interface. The window, written in Rust with [egui](https://github.com/emilk/egui), drives the tool and reads the video directly from the camera.
 
-```sh
-./scripts/package-release.sh v0.1.0 amd64
-```
+Developer documentation is in [docs/](docs/README.md), in Italian: [architecture](docs/architettura.md), [vendor protocol](docs/protocollo-vendor.md), [controls](docs/controlli.md), [build and release](docs/build-e-release.md).
 
-Developer documentation, in Italian, is in [docs/](docs/README.md).
+## Contributing
 
-## Usage
+Issues and pull requests are welcome, in particular reports from other hardware revisions of the C200 and from desktops other than KDE Plasma. When you report a problem, include the output of `anker-powerconf-c200-linux-tools dump`.
 
-List controls:
+## Credits
 
-```sh
-./build/anker-powerconf-c200-linux-tools list-controls
-```
+This project is a fork of [erans/anker-powerconf-c200-linux-tools](https://github.com/erans/anker-powerconf-c200-linux-tools) by Eran Sandler, who reverse engineered the camera's vendor controls and wrote the command-line tool. The fork adds the graphical interface, profiles, the tray icon and the packages.
 
-Read a control:
+## License
 
-```sh
-./build/anker-powerconf-c200-linux-tools get fov
-./build/anker-powerconf-c200-linux-tools get hdr
-./build/anker-powerconf-c200-linux-tools get brightness
-```
-
-Set a control:
-
-```sh
-./build/anker-powerconf-c200-linux-tools set fov narrow
-./build/anker-powerconf-c200-linux-tools set fov wide
-./build/anker-powerconf-c200-linux-tools set hdr on
-./build/anker-powerconf-c200-linux-tools set horizontal_flip off
-./build/anker-powerconf-c200-linux-tools set brightness 60
-```
-
-Machine-readable output, used by the graphical interface:
-
-```sh
-./build/anker-powerconf-c200-linux-tools list-devices
-./build/anker-powerconf-c200-linux-tools dump
-./build/anker-powerconf-c200-linux-tools --json set brightness 60
-```
-
-`dump` prints every control as JSON with its value, range, default, menu choices and whether it is
-available and active on the connected camera.
-
-The first connected C200 is used automatically. Use a different device node:
-
-```sh
-./build/anker-powerconf-c200-linux-tools --device /dev/video0 get fov
-```
-
-Compatibility aliases are also available:
-
-```sh
-./build/anker-powerconf-c200-linux-tools get-fov
-./build/anker-powerconf-c200-linux-tools set-fov narrow
-```
-
-## Notes
-
-- The standard `zoom_absolute` control is separate from the vendor FOV preset control.
-- On this machine, `/dev/video0` is the node that accepts the camera extension-unit queries.
-- The vendor macOS code uses a 64-byte staging buffer for FOV, but Linux reports the real control length as `60`, and the Linux ioctl path must use the reported length.
+[MIT](LICENSE). Anker and PowerConf are trademarks of their owner, used here only to name the hardware this software works with.
