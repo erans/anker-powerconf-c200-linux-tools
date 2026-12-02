@@ -8,6 +8,8 @@ pub const ERROR: Color32 = Color32::from_rgb(214, 69, 65);
 
 pub const LABEL_WIDTH: f32 = 132.0;
 pub const PANEL_WIDTH: f32 = 440.0;
+/// Width given to the video when the preview is turned on.
+pub const PREVIEW_WIDTH: f32 = 860.0;
 
 pub fn apply(ctx: &egui::Context) {
     for theme in [Theme::Light, Theme::Dark] {

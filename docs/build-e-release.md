@@ -37,7 +37,7 @@ La UI invoca il CLI, che va compilato prima con `make`. Lo cerca in quest'ordine
 d'ambiente `C200_CLI`, cartella dell'eseguibile, `build/` nelle cartelle superiori, `PATH`.
 
 `anker-c200-ui --screenshot file.png` salva un'immagine della finestra ed esce: serve per
-controllare la grafica senza interagire.
+controllare la grafica senza interagire. `--preview` avvia con l'anteprima video accesa.
 
 ## Permessi
 

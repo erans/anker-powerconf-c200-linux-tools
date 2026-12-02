@@ -44,7 +44,8 @@ vengono rifiutati con `EINVAL`, perché la camera dichiara al driver il solo mod
 La camera però si accende in modo automatico (valore letto `0`).
 
 Conseguenza: una volta passati al manuale **non si può tornare all'automatico via V4L2**; serve
-scollegare e ricollegare la camera. La UI deve avvisare prima di attivare l'esposizione manuale.
+scollegare e ricollegare la camera (verificato: dopo il ricollegamento il valore letto è di nuovo `0`).
+Le altre impostazioni invece si conservano allo scollegamento. La UI deve avvisare prima di attivare l'esposizione manuale.
 Resta da capire come l'app ufficiale torni all'automatico (probabilmente con un selettore vendor).
 
 ### Dipendenze tra controlli

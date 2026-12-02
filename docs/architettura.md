@@ -35,11 +35,18 @@ Programma separato in Rust con egui, che usa il CLI come backend.
 | `ui/src/app.rs` | Finestra: barra, sezioni, righe dei controlli, dialoghi di conferma |
 | `ui/src/layout.rs` | Nomi mostrati, raggruppamento in sezioni, testi dei suggerimenti |
 | `ui/src/widgets.rs` | Interruttore e pad pan/tilt |
+| `ui/src/preview.rs` | Thread dell'anteprima: decodifica i fotogrammi e li passa alla finestra |
+| `ui/src/capture.rs` | Cattura V4L2 in MJPEG con buffer mappati in memoria, senza librerie esterne |
 | `ui/src/theme.rs` | Colori, raggi, spaziature |
 
 Il thread del backend rilegge lo stato ogni 2 secondi e dopo ogni scrittura; così rileva anche il
 collegamento e lo scollegamento della camera. Le scritture in coda per lo stesso controllo vengono
 accorpate tenendo solo l'ultima, quindi trascinare uno slider non accumula processi.
+
+L'anteprima apre la camera per conto suo, a 1280x720 MJPEG e 30 fps, solo mentre è accesa:
+spegnendola il thread termina e il device viene rilasciato. I controlli continuano a passare dal CLI,
+che può scrivere anche mentre l'anteprima trasmette. `capture.rs` ridefinisce le strutture di
+`linux/videodev2.h` e ne verifica le dimensioni in compilazione: vale solo per Linux a 64 bit.
 
 I valori scelti nella finestra e non ancora confermati dalla camera sono tenuti a parte e mostrati
 al posto di quelli letti: se dopo la scrittura la camera riporta un valore diverso, la riga di stato

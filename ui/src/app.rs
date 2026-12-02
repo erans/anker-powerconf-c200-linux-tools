@@ -6,6 +6,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 
 use crate::backend::{Backend, Control, ControlType, Device, Dump, Event, Request, Write};
+use crate::preview::Preview;
 use crate::widgets::{self, Axis};
 use crate::{layout, theme};
 
@@ -42,7 +43,21 @@ pub struct App {
     remembered: HashMap<String, i32>,
     status: Status,
     confirm: Confirm,
+    /// Whether the user wants the video shown.
+    preview_on: bool,
+    /// The running capture; absent while the preview is off or no camera is connected.
+    preview: Option<Preview>,
+    texture: Option<egui::TextureHandle>,
     screenshot: Option<Screenshot>,
+}
+
+/// The window width with and without the video.
+pub fn window_width(preview: bool) -> f32 {
+    if preview {
+        theme::PANEL_WIDTH + theme::PREVIEW_WIDTH
+    } else {
+        theme::PANEL_WIDTH
+    }
 }
 
 /// Saves a picture of the window and quits; used to check the interface.
@@ -53,7 +68,7 @@ struct Screenshot {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, preview: bool) -> Self {
         theme::apply(&cc.egui_ctx);
 
         let ctx = cc.egui_ctx.clone();
@@ -68,6 +83,9 @@ impl App {
                 text: "Looking for the camera…".into(),
             },
             confirm: Confirm::None,
+            preview_on: preview,
+            preview: None,
+            texture: None,
             screenshot: screenshot.map(|path| Screenshot {
                 path,
                 frames: 0,
@@ -208,6 +226,16 @@ impl App {
                 let button = ui.add_enabled(self.dump.is_some(), egui::Button::new("Reset all"));
                 if button.on_hover_text("Restore the factory values").clicked() {
                     self.confirm = Confirm::ResetAll;
+                }
+
+                let hint = if self.preview_on {
+                    "Hide the video and release the camera"
+                } else {
+                    "Show the video from the camera"
+                };
+                let button = egui::Button::new("Preview").selected(self.preview_on);
+                if ui.add(button).on_hover_text(hint).clicked() {
+                    self.toggle_preview(ui.ctx());
                 }
             });
         });
@@ -474,6 +502,82 @@ impl App {
         }
     }
 
+    fn toggle_preview(&mut self, ctx: &egui::Context) {
+        self.preview_on = !self.preview_on;
+        let height = ctx.content_rect().height();
+        let size = egui::vec2(window_width(self.preview_on), height);
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+    }
+
+    /// Starts, restarts or stops the capture so it follows the switch and the camera.
+    fn sync_preview(&mut self, ctx: &egui::Context) {
+        let device = self.dump.as_ref().map(|dump| dump.device.as_str());
+        let wanted = if self.preview_on { device } else { None };
+
+        if self.preview.as_ref().map(Preview::device) != wanted {
+            // Dropping the old capture releases the camera before the new one opens it.
+            self.preview = None;
+            self.texture = None;
+            if let Some(device) = wanted {
+                let ctx = ctx.clone();
+                self.preview = Some(Preview::start(device, move || ctx.request_repaint()));
+            }
+        }
+
+        if let Some(frame) = self.preview.as_ref().and_then(Preview::take_frame) {
+            match &mut self.texture {
+                Some(texture) => texture.set(frame, egui::TextureOptions::LINEAR),
+                None => self.texture = Some(ctx.load_texture("preview", frame, egui::TextureOptions::LINEAR)),
+            }
+        }
+    }
+
+    fn video(&mut self, ui: &mut Ui) {
+        let area = ui.max_rect();
+        ui.painter().rect_filled(area, 0.0, Color32::BLACK);
+
+        let error = self.preview.as_ref().and_then(Preview::error);
+        if let Some(error) = error {
+            ui.vertical_centered(|ui| {
+                ui.add_space(area.height() * 0.4);
+                ui.label(RichText::new(error).color(Color32::WHITE));
+                if ui.button("Try again").clicked() {
+                    self.preview = None;
+                }
+            });
+            return;
+        }
+
+        let Some(texture) = &self.texture else {
+            ui.vertical_centered(|ui| {
+                ui.add_space(area.height() * 0.4);
+                if self.dump.is_some() {
+                    ui.spinner();
+                } else {
+                    ui.label(RichText::new("No camera connected").color(Color32::GRAY));
+                }
+            });
+            return;
+        };
+
+        // The largest rectangle with the video's proportions that fits the area.
+        let size = texture.resolution_vec2();
+        let scale = (area.width() / size.x).min(area.height() / size.y);
+        let rect = egui::Rect::from_center_size(area.center(), size * scale);
+        egui::Image::new(texture).paint_at(ui, rect);
+
+        if let Some(preview) = &self.preview {
+            let text = format!("{}×{} · {:.0} fps", size.x, size.y, preview.fps());
+            ui.painter().text(
+                rect.left_bottom() + egui::vec2(8.0, -6.0),
+                egui::Align2::LEFT_BOTTOM,
+                text,
+                egui::FontId::proportional(11.0),
+                Color32::from_white_alpha(170),
+            );
+        }
+    }
+
     fn take_screenshot(&mut self, ctx: &egui::Context) {
         let Some(shot) = &mut self.screenshot else {
             return;
@@ -535,22 +639,36 @@ impl eframe::App for App {
             .frame(padded(ui))
             .show(ui, |ui| self.status_bar(ui));
 
+        let ctx = ui.ctx().clone();
+        self.sync_preview(&ctx);
+
         // Taken out while drawing so the rows can borrow it and still record edits.
         let dump = self.dump.take();
-        egui::CentralPanel::default().show(ui, |ui| match &dump {
+        let controls = |app: &mut Self, ui: &mut Ui| match &dump {
             None => Self::no_camera(ui),
             Some(dump) => {
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
-                    .show(ui, |ui| self.sections(ui, dump));
+                    .show(ui, |ui| app.sections(ui, dump));
             }
-        });
+        };
+        if self.preview_on {
+            // The controls keep their width; the video takes what is left.
+            egui::Panel::right("controls")
+                .exact_size(theme::PANEL_WIDTH)
+                .resizable(false)
+                .show(ui, |ui| controls(self, ui));
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| self.video(ui));
+        } else {
+            egui::CentralPanel::default().show(ui, |ui| controls(self, ui));
+        }
         if let Some(dump) = &dump {
             self.dialogs(ui, dump);
         }
         self.dump = dump;
 
-        let ctx = ui.ctx().clone();
         self.take_screenshot(&ctx);
     }
 }
