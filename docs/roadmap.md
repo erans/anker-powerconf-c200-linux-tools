@@ -62,7 +62,7 @@ Anteprima spenta: resta solo la colonna di destra con barra e riga di stato.
 | Sezione | Controlli |
 | --- | --- |
 | Framing | `fov`, `zoom_absolute`, `pan_absolute` + `tilt_absolute` (pad 2D), `horizontal_flip`, `vertical_screen` (solo se disponibile) |
-| Image | `brightness`, `contrast`, `saturation`, `sharpness`, `gamma`, `hue`, `hdr` |
+| Image | `brightness`, `contrast`, `saturation`, `sharpness`, `hdr` |
 | Exposure | `auto_exposure`, `exposure_time_absolute` |
 | White balance | `white_balance_automatic`, `white_balance_temperature` |
 | Focus | `focus_automatic_continuous`, `focus_absolute` |
@@ -108,7 +108,7 @@ Hanno cambiato il progetto in tre punti:
 - `hdr`, `horizontal_flip` e `anti_flicker` hanno effetto solo mentre la camera trasmette: con l'anteprima
   integrata (iterazione 4) accesa funzioneranno sempre.
 - `hdr` e `anti_flicker` non si rileggono dalla camera: la UI ricorda l'ultimo valore scritto.
-- `hue` è nascosto perché non ha alcun effetto sull'immagine.
+- `hue` e `gamma` sono nascosti: il primo non ha effetto, il secondo produce solo un artefatto.
 
 ## Iterazioni
 

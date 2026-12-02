@@ -75,7 +75,7 @@ applicazione mostrava l'anteprima, misurando l'effetto sull'immagine.
 | `saturation` | Forte | |
 | `contrast` | Debole | Differenza appena visibile tra 0 e 100 |
 | `sharpness` | Debole | Leggero aumento dei bordi a 100 |
-| `gamma` | Anomalo | A 0 e a 800 compare un alone giallastro sulle zone chiare; pulito solo a 400 |
+| `gamma` | Anomalo | A 0 e a 800 compare un alone giallastro sulle zone chiare; pulito solo a 400. Nascosto nella UI |
 | `hue` | **Nessuno** | La scrittura è accettata e riletta, l'immagine non cambia. Nascosto nella UI |
 | `power_line_frequency` | Nessuno visibile | Atteso: agisce solo sullo sfarfallio di luci a 50/60 Hz |
 | `exposure_time_absolute` | Forte | Solo in esposizione manuale |
