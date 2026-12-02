@@ -16,6 +16,15 @@ Debian, Ubuntu and derivatives:
 sudo apt install ./anker-c200-ui_<version>_amd64.deb
 ```
 
+Any distribution, as a Flatpak (the runtime comes from Flathub):
+
+```sh
+flatpak install --user ./anker-c200-ui-<version>-x86_64.flatpak
+flatpak run io.github.giacomoguaresi.AnkerC200
+```
+
+The Flatpak keeps its own profiles and settings, under `~/.var/app/io.github.giacomoguaresi.AnkerC200/`. Inside it the command-line tool is `flatpak run --command=anker-powerconf-c200-linux-tools io.github.giacomoguaresi.AnkerC200`.
+
 Any distribution, without installing:
 
 ```sh
@@ -56,6 +65,7 @@ Command-line options of `anker-c200-ui`:
 | `--profile <profile>` | Open the window and apply a profile |
 | `--preview` | Open the window with the video shown |
 | `--hidden` | Start in the tray only |
+| `--start-at-login <on\|off>` | Turn the start at login on or off and exit |
 
 ## Status
 

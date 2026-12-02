@@ -25,6 +25,9 @@ pub struct Settings {
     pub auto_restore: bool,
     /// The profile last applied or saved.
     pub active_profile: Option<String>,
+    /// Start at login as granted by the desktop. Used only inside Flatpak,
+    /// where the autostart entry is out of reach; elsewhere the entry tells.
+    pub start_at_login: bool,
 }
 
 impl Default for Settings {
@@ -34,6 +37,7 @@ impl Default for Settings {
             close_to_tray: true,
             auto_restore: true,
             active_profile: None,
+            start_at_login: false,
         }
     }
 }
@@ -83,10 +87,14 @@ fn autostart_file() -> PathBuf {
 }
 
 pub fn starts_at_login() -> bool {
+    if crate::flatpak::app_id().is_some() {
+        return load().start_at_login;
+    }
     autostart_file().is_file()
 }
 
 /// Adds or removes the desktop entry that starts the tray icon at login.
+/// Not for Flatpak: there `flatpak::request_autostart` asks the desktop.
 pub fn set_start_at_login(enabled: bool) -> Result<(), String> {
     let path = autostart_file();
     let failed = |error| format!("Cannot change the login setting: {error}");
@@ -143,6 +151,7 @@ mod tests {
             close_to_tray: false,
             auto_restore: false,
             active_profile: Some("Desk".into()),
+            start_at_login: true,
         };
         let text = serde_json::to_string(&settings).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);

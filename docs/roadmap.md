@@ -103,7 +103,7 @@ Aggiornato al 2026-12-03.
 | 5 — Profili | Completata |
 | 6 — Tray e ripristino automatico | Scritta e verificata su KDE Wayland, tranne il ripristino allo scollegamento fisico e la finestra delle impostazioni, da provare a mano. Un secondo avvio riapre la finestra se è chiusa, ma non può portarla in primo piano se è già aperta: Wayland non lo consente |
 | 7 — Pacchetti nativi | Scritta. Tarball e `.deb` amd64 costruiti e controllati in locale. Da provare: installazione del `.deb` con `apt`, AppImage e pacchetti arm64, che non sono mai stati costruiti |
-| 8 | Da fare |
+| 8 — Flatpak | Scritta e verificata su KDE Wayland per x86_64: build senza rete, controlli e anteprima nella sandbox, tray, avvio al login tramite il portale Background. Il bundle è prodotto dal workflow di release, mai eseguito. Flathub: valutato, non inviato; vedi `build-e-release.md` |
 
 Esiti delle verifiche dell'iterazione 0: [controlli.md](controlli.md#comportamenti-verificati-sul-device).
 Hanno cambiato il progetto in tre punti:

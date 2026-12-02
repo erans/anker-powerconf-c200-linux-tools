@@ -10,3 +10,4 @@ AnkerWork_Official.dmg
 core
 ui/target/
 .tools/
+.flatpak-builder/

@@ -38,6 +38,7 @@ Programma separato in Rust con egui, che usa il CLI come backend.
 | `ui/src/widgets.rs` | Interruttore e pad pan/tilt |
 | `ui/src/daemon.rs` | Processo residente: icona nella tray, apertura della finestra, ripristino del profilo |
 | `ui/src/settings.rs` | Impostazioni condivise tra finestra e tray, avvio al login |
+| `ui/src/flatpak.rs` | Riconosce la sandbox Flatpak e chiede l'avvio al login al portale Background |
 | `ui/src/profiles.rs` | Profili: file JSON, ordine di applicazione, confronto con lo stato attuale |
 | `ui/src/preview.rs` | Thread dell'anteprima: decodifica i fotogrammi e li passa alla finestra |
 | `ui/src/capture.rs` | Cattura V4L2 in MJPEG con buffer mappati in memoria, senza librerie esterne |
@@ -70,6 +71,8 @@ quando la finestra è chiusa.
   rilegge quando cambia, così un profilo applicato dalla tray compare anche lì.
 - **Avvio al login.** L'opzione crea `~/.config/autostart/anker-c200-ui.desktop`, che lancia il
   programma con `--hidden`. Il file contiene il percorso dell'eseguibile al momento dell'attivazione.
+  Dentro Flatpak la voce la crea il portale Background; le differenze della sandbox sono in
+  `build-e-release.md`.
 
 ### Profili
 

@@ -139,9 +139,13 @@ impl ksni::Tray for Tray {
 }
 
 fn socket_path() -> PathBuf {
-    let directory = std::env::var_os("XDG_RUNTIME_DIR")
+    let mut directory = std::env::var_os("XDG_RUNTIME_DIR")
         .filter(|value| !value.is_empty())
         .map_or_else(std::env::temp_dir, PathBuf::from);
+    // In Flatpak only this folder is shared by the instances of the application.
+    if let Some(id) = crate::flatpak::app_id() {
+        directory = directory.join("app").join(id);
+    }
     // SAFETY: `getuid` has no preconditions and cannot fail.
     let user = unsafe { libc::getuid() };
     directory.join(format!("anker-c200-ui-{user}.sock"))
@@ -248,7 +252,8 @@ pub fn run(window_arguments: &[String], hidden: bool) {
     };
     // Without a tray host there is no icon to come back from, so the process
     // then lives only as long as its window.
-    let tray = match tray.spawn() {
+    // The sandbox may not take a bus name of its own; the icon works without.
+    let tray = match tray.disable_dbus_name(crate::flatpak::app_id().is_some()).spawn() {
         Ok(handle) => Some(handle),
         Err(error) => {
             eprintln!("no system tray available: {error}");

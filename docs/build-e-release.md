@@ -47,6 +47,7 @@ Profili da riga di comando:
 | `--apply <nome>` | Applica il profilo ed esce senza aprire la finestra; codice 1 se fallisce. Le impostazioni saltate sono elencate su stderr |
 | `--device /dev/videoN` | Con `--apply`, sceglie la camera; altrimenti la prima trovata |
 | `--hidden` | Avvia solo l'icona nella tray, senza finestra, e applica il profilo in uso |
+| `--start-at-login <on\|off>` | Attiva o disattiva l'avvio al login ed esce; stampa lo stato ottenuto |
 
 ## Permessi
 
@@ -96,9 +97,72 @@ glibc uguale o più recente di quella di build (2.35).
 I file in `packaging/` si controllano con `desktop-file-validate` e
 `appstreamcli validate --no-net`.
 
+## Flatpak
+
+`scripts/package-flatpak.sh <versione>` costruisce il Flatpak per l'architettura della macchina e
+scrive in `dist/` il bundle `anker-c200-ui-<versione>-<x86_64|aarch64>.flatpak` con il suo checksum.
+Servono `flatpak` e `flatpak-builder`; runtime e SDK mancanti vengono installati da Flathub per
+l'utente corrente (circa 1 GB la prima volta).
+
+| File | Contenuto |
+| --- | --- |
+| `packaging/flatpak/io.github.giacomoguaresi.AnkerC200.yml` | Manifest: runtime `org.freedesktop.Platform` 26.08, estensione `rust-stable`, un solo modulo che compila CLI e UI |
+| `packaging/flatpak/cargo-sources.json` | Le crate di `ui/Cargo.lock` con i checksum, perché la build non ha rete |
+| `scripts/flatpak-cargo-sources.py` | Rigenera il file precedente; lo script di packaging lo esegue a ogni build |
+
+Se `ui/Cargo.lock` cambia, `cargo-sources.json` va rigenerato e messo nel commit.
+
+Per provare senza creare il bundle:
+
+```sh
+flatpak-builder --user --install --force-clean build/flatpak \
+  packaging/flatpak/io.github.giacomoguaresi.AnkerC200.yml
+flatpak run io.github.giacomoguaresi.AnkerC200
+```
+
+### Permessi e differenze nella sandbox
+
+| Aspetto | Soluzione |
+| --- | --- |
+| Camera | `--device=all`: i controlli usano ioctl V4L2 e richieste UVC su `/dev/video*`, che nessun portale offre. Il portale Camera dà solo il video tramite PipeWire |
+| Finestra | `--socket=wayland`, `--socket=fallback-x11`, `--share=ipc` |
+| Tray | `--talk-name=org.kde.StatusNotifierWatcher`; l'icona si registra senza un nome D-Bus proprio |
+| Avvio al login | La sandbox non può scrivere in `~/.config/autostart`: lo chiede al portale Background, che crea la voce. Lo stato ottenuto è salvato in `settings.json` (`start_at_login`) |
+| Istanza unica | Il socket sta in `$XDG_RUNTIME_DIR/app/<id>/`, l'unica cartella condivisa tra le istanze |
+| File | Profili e impostazioni in `~/.var/app/io.github.giacomoguaresi.AnkerC200/config/anker-c200/`, separati da quelli dell'installazione nativa |
+| Voce di menu e icona | Rinominate con l'id dell'applicazione, come Flatpak richiede; la finestra usa lo stesso id |
+
+Limiti:
+
+- Flatpak e installazione nativa non si vedono: se girano insieme compaiono due icone nella tray, e
+  i profili non sono condivisi.
+- Su un desktop senza portale Background l'avvio al login non si può attivare; la finestra mostra
+  l'errore.
+- Il CLI dentro il Flatpak si avvia con
+  `flatpak run --command=anker-powerconf-c200-linux-tools io.github.giacomoguaresi.AnkerC200`.
+
+### Flathub
+
+L'invio a Flathub è possibile ma non è stato fatto. Cosa manca:
+
+- Un tag di release: il manifest per Flathub usa una sorgente `git` con tag e commit al posto della
+  cartella locale.
+- Il ramo `main` aggiornato, perché la schermata nei metadati punta a `main`.
+- Una voce `<releases>` nel file metainfo e una schermata migliore.
+- La motivazione di `--device=all`, che i revisori chiedono sempre: qui è la mancanza di un portale
+  per i controlli UVC.
+- Il nome contiene un marchio di terzi; Flathub può chiedere di chiarire che l'applicazione non è
+  ufficiale, cosa che i metadati già dicono.
+
 ### Stato delle verifiche
 
 - Tarball e `.deb` amd64: costruiti in locale; verificati contenuto, checksum, installazione ed
   esecuzione da un prefisso di prova con `install.sh`.
 - Installazione del `.deb` con `apt`: da provare.
 - AppImage e pacchetti arm64: mai costruiti; il primo riscontro sarà il workflow di release.
+- Flatpak x86_64: costruito in locale senza rete e installato per l'utente. Verificati su KDE
+  Wayland con la camera collegata: lettura e scrittura dei controlli, anteprima a 1280x720,
+  icona nella tray, campo visivo dal menu della tray, secondo avvio che riapre la finestra, Quit,
+  avvio al login attivato e disattivato tramite il portale.
+- Flatpak: non verificati il bundle aarch64, il job del workflow di release e il ripristino del
+  profilo al collegamento fisico della camera.

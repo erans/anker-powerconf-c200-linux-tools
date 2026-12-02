@@ -1,0 +1,56 @@
+# Build and install for the current user, from the repository root:
+#   flatpak-builder --user --install --force-clean build/flatpak \
+#     packaging/flatpak/io.github.giacomoguaresi.AnkerC200.yml
+app-id: io.github.giacomoguaresi.AnkerC200
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: anker-c200-ui
+default-branch: stable
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # The camera is driven with V4L2 and UVC requests on /dev/video*, which no
+  # portal offers; this also gives the graphics device.
+  - --device=all
+  # The tray icon.
+  - --talk-name=org.kde.StatusNotifierWatcher
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/anker-c200-ui/cargo
+
+modules:
+  - name: anker-c200-ui
+    buildsystem: simple
+    build-commands:
+      - make
+      - cargo --offline build --release --locked --manifest-path ui/Cargo.toml
+      - install -Dm 0755 build/anker-powerconf-c200-linux-tools -t ${FLATPAK_DEST}/bin
+      - install -Dm 0755 ui/target/release/anker-c200-ui -t ${FLATPAK_DEST}/bin
+      # Flatpak exports only files named after the application id.
+      - install -Dm 0644 packaging/anker-c200-ui.svg
+        ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+      - install -Dm 0644 packaging/anker-c200-ui.desktop
+        ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
+      - sed -i -e "s/^Icon=.*/Icon=${FLATPAK_ID}/" -e "s/^StartupWMClass=.*/StartupWMClass=${FLATPAK_ID}/"
+        ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
+      - install -Dm 0644 packaging/${FLATPAK_ID}.metainfo.xml -t ${FLATPAK_DEST}/share/metainfo
+      - sed -i "s/anker-c200-ui\.desktop/${FLATPAK_ID}.desktop/"
+        ${FLATPAK_DEST}/share/metainfo/${FLATPAK_ID}.metainfo.xml
+    sources:
+      # For Flathub this becomes a git source pinned to a release tag.
+      - type: dir
+        path: ../..
+        skip:
+          - build
+          - dist
+          - ui/target
+          - .tools
+          - .flatpak-builder
+      - cargo-sources.json

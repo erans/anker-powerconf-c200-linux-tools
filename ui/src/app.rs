@@ -62,6 +62,8 @@ pub struct App {
     settings_checked: Instant,
     settings_dialog: bool,
     start_at_login: bool,
+    /// The answer awaited from the desktop, inside Flatpak.
+    login_request: Option<std::sync::mpsc::Receiver<Result<bool, String>>>,
     /// Whether the user wants the video shown.
     preview_on: bool,
     /// The running capture; absent while the preview is off or no camera is connected.
@@ -137,6 +139,7 @@ impl App {
             settings_checked: Instant::now(),
             settings_dialog: false,
             start_at_login: settings::starts_at_login(),
+            login_request: None,
             preview_on: preview,
             preview: None,
             texture: None,
@@ -424,6 +427,7 @@ impl App {
     }
 
     fn settings_dialog(&mut self, ui: &mut Ui) {
+        self.finish_login_request();
         if !self.settings_dialog {
             return;
         }
@@ -453,7 +457,10 @@ impl App {
                 &mut self.settings.auto_restore,
                 "Apply the profile in use when the camera is connected",
             );
-            ui.checkbox(&mut start_at_login, "Start in the tray at login");
+            ui.add_enabled(
+                self.login_request.is_none(),
+                egui::Checkbox::new(&mut start_at_login, "Start in the tray at login"),
+            );
 
             ui.add_space(6.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -466,14 +473,51 @@ impl App {
             ui.ctx().set_theme(theme_preference(self.settings.theme));
             self.save_settings();
         }
-        if start_at_login != self.start_at_login {
-            match settings::set_start_at_login(start_at_login) {
-                Ok(()) => self.start_at_login = start_at_login,
-                Err(error) => self.fail(error),
+        if start_at_login != self.start_at_login && self.login_request.is_none() {
+            if crate::flatpak::app_id().is_some() {
+                // The desktop may ask the user first, so the answer is awaited
+                // on a thread and picked up by `finish_login_request`.
+                let (sender, receiver) = std::sync::mpsc::channel();
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let _ = sender.send(crate::flatpak::request_autostart(start_at_login));
+                    ctx.request_repaint();
+                });
+                self.login_request = Some(receiver);
+                self.start_at_login = start_at_login;
+            } else {
+                match settings::set_start_at_login(start_at_login) {
+                    Ok(()) => self.start_at_login = start_at_login,
+                    Err(error) => self.fail(error),
+                }
             }
         }
         if modal.inner || modal.should_close() {
             self.settings_dialog = false;
+        }
+    }
+
+    /// Records the desktop's answer to a request to start at login.
+    fn finish_login_request(&mut self) {
+        let Some(receiver) = &self.login_request else {
+            return;
+        };
+        let answer = match receiver.try_recv() {
+            Ok(answer) => answer,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("The request was lost.".to_owned()),
+        };
+        self.login_request = None;
+        match answer {
+            Ok(granted) => {
+                self.start_at_login = granted;
+                self.settings.start_at_login = granted;
+                self.save_settings();
+            }
+            Err(error) => {
+                self.start_at_login = self.settings.start_at_login;
+                self.fail(error);
+            }
         }
     }
 

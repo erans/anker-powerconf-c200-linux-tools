@@ -2,6 +2,7 @@ mod app;
 mod backend;
 mod capture;
 mod daemon;
+mod flatpak;
 mod layout;
 mod preview;
 mod profiles;
@@ -25,6 +26,7 @@ fn main() -> eframe::Result {
     let mut profile = None;
     let mut device = None;
     let mut apply = None;
+    let mut start_at_login = None;
     let mut hidden = false;
     let mut window = false;
     while let Some(argument) = arguments.next() {
@@ -33,6 +35,7 @@ fn main() -> eframe::Result {
             "--preview" => preview = true,
             "--profile" => profile = arguments.next(),
             "--apply" => apply = arguments.next(),
+            "--start-at-login" => start_at_login = arguments.next(),
             "--device" => device = arguments.next(),
             "--hidden" => hidden = true,
             "--window" => window = true,
@@ -40,6 +43,9 @@ fn main() -> eframe::Result {
         }
     }
 
+    if let Some(value) = start_at_login {
+        start_at_login_and_exit(&value);
+    }
     if let Some(name) = apply {
         apply_and_exit(&name, device.as_deref());
     }
@@ -61,7 +67,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Anker PowerConf C200")
-            .with_app_id("anker-c200-ui")
+            // The id ties the window to its desktop entry, which Flatpak renames.
+            .with_app_id(flatpak::app_id().unwrap_or_else(|| "anker-c200-ui".to_owned()))
             .with_inner_size([app::window_width(preview), 760.0])
             .with_min_inner_size([400.0, 320.0]),
         // The width follows the preview switch, so it is not remembered.
@@ -74,6 +81,37 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, preview, profile)))),
     )
+}
+
+/// Turns the start at login on or off without opening anything.
+fn start_at_login_and_exit(value: &str) -> ! {
+    let enabled = match value {
+        "on" => true,
+        "off" => false,
+        _ => {
+            eprintln!("--start-at-login takes on or off");
+            std::process::exit(2);
+        }
+    };
+    let result = if flatpak::app_id().is_some() {
+        flatpak::request_autostart(enabled).and_then(|granted| {
+            let mut settings = settings::load();
+            settings.start_at_login = granted;
+            settings::save(&settings).map(|()| granted)
+        })
+    } else {
+        settings::set_start_at_login(enabled).map(|()| enabled)
+    };
+    match result {
+        Ok(state) => {
+            println!("start at login: {}", if state { "on" } else { "off" });
+            std::process::exit(0);
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    }
 }
 
 fn apply_and_exit(name: &str, device: Option<&str>) -> ! {
