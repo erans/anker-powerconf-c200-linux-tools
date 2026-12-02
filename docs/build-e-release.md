@@ -21,6 +21,24 @@ Tutti i sorgenti vengono compilati in un solo comando, senza file oggetto interm
 
 I test usano `assert` e non richiedono la camera: escono con 0 e senza output se passano.
 
+## Interfaccia grafica
+
+Sorgenti in `ui/` (Rust, egui). Richiede `cargo`; nessuna libreria di sistema in fase di build.
+
+| Comando (da `ui/`) | Effetto |
+| --- | --- |
+| `cargo run` | Compila e avvia la UI |
+| `cargo build --release` | Produce `ui/target/release/anker-c200-ui` |
+| `cargo test` | Test della UI |
+| `cargo clippy --all-targets -- -D warnings` | Lint, come in CI |
+| `cargo fmt --check` | Controllo della formattazione, come in CI |
+
+La UI invoca il CLI, che va compilato prima con `make`. Lo cerca in quest'ordine: variabile
+d'ambiente `C200_CLI`, cartella dell'eseguibile, `build/` nelle cartelle superiori, `PATH`.
+
+`anker-c200-ui --screenshot file.png` salva un'immagine della finestra ed esce: serve per
+controllare la grafica senza interagire.
+
 ## Permessi
 
 Il programma apre il device in lettura e scrittura. Serve l'accesso a `/dev/videoN`:
@@ -31,7 +49,7 @@ sessione grafica. Non serve `root`.
 
 | Workflow | Innesco | Cosa fa |
 | --- | --- | --- |
-| `build.yml` | push su `main`, pull request | `make test`, poi build amd64 e arm64 con upload degli artifact |
+| `build.yml` | push su `main`, pull request | `make test`, controlli della UI (`fmt`, `clippy`, `test`), poi build del CLI amd64 e arm64 con upload degli artifact |
 | `create-tag.yml` | manuale, input `version` (es. `v0.1.0`) | Valida il formato e crea il tag annotato |
 | `release.yml` | push di un tag `v*` | Esegue `scripts/package-release.sh` per amd64 e arm64 e crea la release GitHub |
 

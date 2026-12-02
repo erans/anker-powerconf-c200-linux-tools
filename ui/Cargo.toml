@@ -1,0 +1,17 @@
+[package]
+name = "anker-c200-ui"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Graphical controls for the Anker PowerConf C200 webcam on Linux"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "persistence"] }
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.release]
+opt-level = 2
+strip = true

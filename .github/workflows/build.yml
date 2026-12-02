@@ -20,6 +20,25 @@ jobs:
       - name: Run native tests
         run: make test
 
+  ui:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Check formatting
+        working-directory: ui
+        run: cargo fmt --check
+
+      - name: Lint
+        working-directory: ui
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run tests
+        working-directory: ui
+        run: cargo test
+
   build:
     runs-on: ubuntu-latest
     needs: test

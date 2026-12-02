@@ -24,6 +24,27 @@ scripts/
 Makefile
 ```
 
+## Interfaccia grafica (`ui/`)
+
+Programma separato in Rust con egui, che usa il CLI come backend.
+
+| File | Ruolo |
+| --- | --- |
+| `ui/src/main.rs` | Avvio e opzioni della finestra |
+| `ui/src/backend.rs` | Thread che invoca il CLI, tipi del JSON, accorpamento delle scritture |
+| `ui/src/app.rs` | Finestra: barra, sezioni, righe dei controlli, dialoghi di conferma |
+| `ui/src/layout.rs` | Nomi mostrati, raggruppamento in sezioni, testi dei suggerimenti |
+| `ui/src/widgets.rs` | Interruttore e pad pan/tilt |
+| `ui/src/theme.rs` | Colori, raggi, spaziature |
+
+Il thread del backend rilegge lo stato ogni 2 secondi e dopo ogni scrittura; così rileva anche il
+collegamento e lo scollegamento della camera. Le scritture in coda per lo stesso controllo vengono
+accorpate tenendo solo l'ultima, quindi trascinare uno slider non accumula processi.
+
+I valori scelti nella finestra e non ancora confermati dalla camera sono tenuti a parte e mostrati
+al posto di quelli letti: se dopo la scrittura la camera riporta un valore diverso, la riga di stato
+lo segnala.
+
 ## Livelli
 
 ```

@@ -89,6 +89,25 @@ Una storia è conclusa quando:
 - gli errori del device sono mostrati all'utente e non fanno cadere l'applicazione;
 - la documentazione in `docs/` è aggiornata se il comportamento descritto è cambiato.
 
+## Stato
+
+Aggiornato al 2026-12-02.
+
+| Iterazione | Stato |
+| --- | --- |
+| 0 — Verifiche e fondamenta | In corso: mancano la prova di persistenza allo scollegamento e il prototipo della tray su Wayland |
+| 1 — CLI come backend | Completata, con una differenza: `--json set` restituisce il `dump` completo |
+| 2 — Prima versione utilizzabile | Completata; da provare a mano sulla camera |
+| 3 — Grafica e rifinitura | Parziale: fatti stile, campo numerico, pulsanti FOV, pad pan/tilt, reset. Mancano selettore del tema e impostazioni |
+| 4–8 | Da fare |
+
+Esiti delle verifiche dell'iterazione 0: [controlli.md](controlli.md#comportamenti-verificati-sul-device).
+Hanno cambiato il progetto in tre punti:
+
+- `auto_exposure` si può solo portare a manuale: la UI chiede conferma e non offre il ritorno all'automatico.
+- `anti_flicker` è mostrato in sola lettura, perché la camera ignora la scrittura.
+- `hdr` e `horizontal_flip` restano interruttori, ma la UI avvisa quando la camera non applica il valore.
+
 ## Iterazioni
 
 ### Iterazione 0 — Verifiche e fondamenta

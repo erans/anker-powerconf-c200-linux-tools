@@ -94,6 +94,16 @@ Run tests:
 make test
 ```
 
+## Graphical interface
+
+A window with every control lives in `ui/` (Rust and egui). It is work in progress; the plan is in
+[docs/roadmap.md](docs/roadmap.md).
+
+```sh
+make
+cd ui && cargo run --release
+```
+
 ## Usage
 
 List controls:
