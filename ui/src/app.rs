@@ -38,6 +38,8 @@ pub struct App {
     /// They are shown instead of the camera's so a slider does not jump back
     /// while it is being dragged.
     edits: HashMap<String, i32>,
+    /// The last value written to controls the camera cannot report back.
+    remembered: HashMap<String, i32>,
     status: Status,
     confirm: Confirm,
     screenshot: Option<Screenshot>,
@@ -60,6 +62,7 @@ impl App {
             devices: Vec::new(),
             dump: None,
             edits: HashMap::new(),
+            remembered: HashMap::new(),
             status: Status {
                 level: Level::Info,
                 text: "Looking for the camera…".into(),
@@ -80,6 +83,7 @@ impl App {
                 Event::NoCamera => {
                     self.dump = None;
                     self.edits.clear();
+                    self.remembered.clear();
                     self.status = Status {
                         level: Level::Info,
                         text: "No camera connected".into(),
@@ -107,6 +111,9 @@ impl App {
             self.edits.remove(&write.name);
 
             let actual = dump.control(&write.name).and_then(|control| control.value);
+            if layout::is_write_only(&write.name) {
+                continue;
+            }
             if actual != Some(write.value) {
                 self.status = Status {
                     level: Level::Warning,
@@ -139,6 +146,9 @@ impl App {
 
     fn set(&mut self, control: &Control, value: i32) {
         self.edits.insert(control.name.clone(), value);
+        if layout::is_write_only(&control.name) {
+            self.remembered.insert(control.name.clone(), value);
+        }
         self.backend.send(Request::Set(Write {
             name: control.name.clone(),
             value,
@@ -245,10 +255,7 @@ impl App {
             row_label(ui, &control.name);
             ui.add_enabled_ui(enabled, |ui| match control.name.as_str() {
                 "auto_exposure" => self.manual_exposure(ui, control),
-                "anti_flicker" => {
-                    // The camera ignores writes to this control.
-                    ui.weak(format!("{} Hz", self.shown_value(control)));
-                }
+                "anti_flicker" => self.anti_flicker(ui, control),
                 "fov" => self.segmented(ui, control),
                 _ => match control.kind {
                     ControlType::Bool => self.switch(ui, control),
@@ -260,6 +267,20 @@ impl App {
 
         if !enabled {
             row.response.on_hover_text(layout::inactive_hint(&control.name));
+        } else if control.source == "vendor" && control.name != "fov" {
+            row.response
+                .on_hover_text("Takes effect while the camera is in use by an application");
+        }
+    }
+
+    fn anti_flicker(&mut self, ui: &mut Ui, control: &Control) {
+        let current = self.shown_value(control);
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for frequency in [50, 60] {
+            let selected = frequency == current;
+            if ui.selectable_label(selected, format!("{frequency} Hz")).clicked() && !selected {
+                self.set(control, frequency);
+            }
         }
     }
 

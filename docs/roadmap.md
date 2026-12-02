@@ -105,8 +105,10 @@ Esiti delle verifiche dell'iterazione 0: [controlli.md](controlli.md#comportamen
 Hanno cambiato il progetto in tre punti:
 
 - `auto_exposure` si può solo portare a manuale: la UI chiede conferma e non offre il ritorno all'automatico.
-- `anti_flicker` è mostrato in sola lettura, perché la camera ignora la scrittura.
-- `hdr` e `horizontal_flip` restano interruttori, ma la UI avvisa quando la camera non applica il valore.
+- `hdr`, `horizontal_flip` e `anti_flicker` hanno effetto solo mentre la camera trasmette: con l'anteprima
+  integrata (iterazione 4) accesa funzioneranno sempre.
+- `hdr` e `anti_flicker` non si rileggono dalla camera: la UI ricorda l'ultimo valore scritto.
+- `hue` è nascosto perché non ha alcun effetto sull'immagine.
 
 ## Iterazioni
 

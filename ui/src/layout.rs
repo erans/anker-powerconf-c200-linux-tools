@@ -91,11 +91,16 @@ pub fn is_manual_only(name: &str) -> bool {
     )
 }
 
+/// Controls whose value the camera does not report back: it answers with a
+/// fixed or stale value, so the window keeps the last value it wrote.
+pub fn is_write_only(name: &str) -> bool {
+    matches!(name, "hdr" | "anti_flicker")
+}
+
 /// Shown when the camera keeps its old value after a write.
 pub fn not_applied_hint(name: &str) -> &'static str {
     match name {
         "horizontal_flip" => "Mirror only changes while the camera is in use by an application",
-        "hdr" => "This camera did not accept the HDR change",
         _ => "The camera kept its previous value",
     }
 }
