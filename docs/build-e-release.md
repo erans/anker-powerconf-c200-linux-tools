@@ -39,6 +39,14 @@ d'ambiente `C200_CLI`, cartella dell'eseguibile, `build/` nelle cartelle superio
 `anker-c200-ui --screenshot file.png` salva un'immagine della finestra ed esce: serve per
 controllare la grafica senza interagire. `--preview` avvia con l'anteprima video accesa.
 
+Profili da riga di comando:
+
+| Opzione | Effetto |
+| --- | --- |
+| `--profile <nome>` | Apre la finestra e applica il profilo appena la camera risponde |
+| `--apply <nome>` | Applica il profilo ed esce senza aprire la finestra; codice 1 se fallisce. Le impostazioni saltate sono elencate su stderr |
+| `--device /dev/videoN` | Con `--apply`, sceglie la camera; altrimenti la prima trovata |
+
 ## Permessi
 
 Il programma apre il device in lettura e scrittura. Serve l'accesso a `/dev/videoN`:

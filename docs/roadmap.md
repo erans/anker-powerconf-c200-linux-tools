@@ -100,7 +100,8 @@ Aggiornato al 2026-12-03.
 | 2 — Prima versione utilizzabile | Completata; da provare a mano sulla camera |
 | 3 — Grafica e rifinitura | Parziale: fatti stile, campo numerico, pulsanti FOV, pad pan/tilt, reset. Mancano selettore del tema e impostazioni |
 | 4 — Anteprima video | Completata: 1280x720 a 30 fps, controlli scrivibili durante il video, camera rilasciata allo spegnimento. La finestra non cambia larghezza se il gestore delle finestre la impone |
-| 5–8 | Da fare |
+| 5 — Profili | Scritta. Verificati sulla camera: applicazione da riga di comando e all'avvio, indicatore di modifica, profilo ricordato tra un avvio e l'altro. Da provare a mano i dialoghi Save as, Rename e Delete |
+| 6–8 | Da fare |
 
 Esiti delle verifiche dell'iterazione 0: [controlli.md](controlli.md#comportamenti-verificati-sul-device).
 Hanno cambiato il progetto in tre punti:

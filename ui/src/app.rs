@@ -7,8 +7,12 @@ use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 
 use crate::backend::{Backend, Control, ControlType, Device, Dump, Event, Request, Write};
 use crate::preview::Preview;
+use crate::profiles::{self, Profile};
 use crate::widgets::{self, Axis};
 use crate::{layout, theme};
+
+/// Where the name of the profile in use is remembered between runs.
+const ACTIVE_PROFILE_KEY: &str = "active_profile";
 
 /// The V4L2 menu value for manual exposure, the only one the C200 accepts.
 const MANUAL_EXPOSURE: i32 = 1;
@@ -43,12 +47,28 @@ pub struct App {
     remembered: HashMap<String, i32>,
     status: Status,
     confirm: Confirm,
+    profile_directory: PathBuf,
+    profiles: Vec<String>,
+    /// The profile last applied or saved; the settings are compared against it.
+    active: Option<Profile>,
+    /// A profile to apply as soon as the camera answers.
+    apply_on_connect: Option<String>,
+    name_dialog: Option<NameDialog>,
+    delete_dialog: bool,
     /// Whether the user wants the video shown.
     preview_on: bool,
     /// The running capture; absent while the preview is off or no camera is connected.
     preview: Option<Preview>,
     texture: Option<egui::TextureHandle>,
     screenshot: Option<Screenshot>,
+}
+
+/// Asks for a profile name, to save a new one or rename the current one.
+struct NameDialog {
+    rename: bool,
+    text: String,
+    error: Option<String>,
+    opened: bool,
 }
 
 /// The window width with and without the video.
@@ -68,8 +88,22 @@ struct Screenshot {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, preview: bool) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        screenshot: Option<PathBuf>,
+        preview: bool,
+        profile: Option<String>,
+    ) -> Self {
         theme::apply(&cc.egui_ctx);
+
+        let profile_directory = profiles::directory();
+        // The remembered profile is only marked as the one in use; applying
+        // happens when it is asked for on the command line.
+        let active = cc
+            .storage
+            .and_then(|storage| storage.get_string(ACTIVE_PROFILE_KEY))
+            .filter(|_| profile.is_none())
+            .and_then(|name| profiles::load(&profile_directory, &name).ok());
 
         let ctx = cc.egui_ctx.clone();
         Self {
@@ -83,6 +117,12 @@ impl App {
                 text: "Looking for the camera…".into(),
             },
             confirm: Confirm::None,
+            profiles: profiles::list(&profile_directory),
+            profile_directory,
+            active,
+            apply_on_connect: profile,
+            name_dialog: None,
+            delete_dialog: false,
             preview_on: preview,
             preview: None,
             texture: None,
@@ -152,6 +192,10 @@ impl App {
             };
         }
         self.dump = Some(dump);
+
+        if let Some(name) = self.apply_on_connect.take() {
+            self.apply_profile(&name);
+        }
     }
 
     fn shown_value(&self, control: &Control) -> i32 {
@@ -163,15 +207,289 @@ impl App {
     }
 
     fn set(&mut self, control: &Control, value: i32) {
-        self.edits.insert(control.name.clone(), value);
-        if layout::is_write_only(&control.name) {
-            self.remembered.insert(control.name.clone(), value);
-        }
-        self.backend.send(Request::Set(Write {
+        self.write(Write {
             name: control.name.clone(),
             value,
             is_bool: control.kind == ControlType::Bool,
-        }));
+        });
+    }
+
+    fn write(&mut self, write: Write) {
+        self.edits.insert(write.name.clone(), write.value);
+        if layout::is_write_only(&write.name) {
+            self.remembered.insert(write.name.clone(), write.value);
+        }
+        self.backend.send(Request::Set(write));
+    }
+
+    /// The value of a control as a profile should see it: what the window
+    /// shows, or nothing for controls the camera cannot report and the user
+    /// has not set yet.
+    fn known_value(&self, control: &Control) -> Option<i32> {
+        if layout::is_write_only(&control.name) {
+            self.remembered.get(&control.name).copied()
+        } else {
+            self.edits.get(&control.name).copied().or(control.value)
+        }
+    }
+
+    fn fail(&mut self, text: String) {
+        self.status = Status {
+            level: Level::Error,
+            text,
+        };
+    }
+
+    fn apply_profile(&mut self, name: &str) {
+        let Some(dump) = self.dump.take() else {
+            return;
+        };
+        match profiles::load(&self.profile_directory, name) {
+            Ok(profile) => {
+                let plan = profiles::plan(&profile, &dump);
+                for write in plan.writes {
+                    self.write(write);
+                }
+                self.status = if plan.skipped.is_empty() {
+                    Status {
+                        level: Level::Info,
+                        text: format!("Profile “{name}” applied"),
+                    }
+                } else {
+                    Status {
+                        level: Level::Warning,
+                        text: format!("Profile “{name}” applied, except: {}", plan.skipped.join(", ")),
+                    }
+                };
+                self.active = Some(profile);
+            }
+            Err(error) => {
+                self.fail(error);
+                self.profiles = profiles::list(&self.profile_directory);
+            }
+        }
+        self.dump = Some(dump);
+    }
+
+    /// Stores the current settings under `name`, which becomes the profile in use.
+    fn save_profile(&mut self, name: &str) -> Result<(), String> {
+        let Some(dump) = &self.dump else {
+            return Err("No camera connected".into());
+        };
+        let profile = profiles::capture(name, dump, |control| self.known_value(control));
+        profiles::save(&self.profile_directory, &profile)?;
+        self.profiles = profiles::list(&self.profile_directory);
+        self.status = Status {
+            level: Level::Info,
+            text: format!("Profile “{name}” saved"),
+        };
+        self.active = Some(profile);
+        Ok(())
+    }
+
+    fn profile_modified(&self) -> bool {
+        match (&self.active, &self.dump) {
+            (Some(profile), Some(dump)) => {
+                profiles::differs(profile, dump, |control| self.known_value(control))
+            }
+            _ => false,
+        }
+    }
+
+    fn profile_bar(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Profile");
+
+            let connected = self.dump.is_some();
+            let modified = self.profile_modified();
+            let active = self.active.as_ref().map(|profile| profile.name.clone());
+            let shown = match &active {
+                Some(name) if modified => format!("{name} (modified)"),
+                Some(name) => name.clone(),
+                None => "None".into(),
+            };
+
+            let mut chosen = None;
+            ui.add_enabled_ui(connected, |ui| {
+                egui::ComboBox::from_id_salt("profile")
+                    .width(170.0)
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        if self.profiles.is_empty() {
+                            ui.weak("No saved profiles");
+                        }
+                        for name in &self.profiles {
+                            if ui.selectable_label(active.as_ref() == Some(name), name).clicked() {
+                                chosen = Some(name.clone());
+                            }
+                        }
+                    });
+            });
+            if let Some(name) = chosen {
+                self.apply_profile(&name);
+            }
+
+            let save = ui.add_enabled(connected && modified, egui::Button::new("Save"));
+            if save
+                .on_hover_text("Store the current settings in this profile")
+                .clicked()
+            {
+                if let Some(name) = &active {
+                    if let Err(error) = self.save_profile(name) {
+                        self.fail(error);
+                    }
+                }
+            }
+
+            ui.menu_button("More", |ui| {
+                if ui.add_enabled(connected, egui::Button::new("Save as…")).clicked() {
+                    self.name_dialog = Some(NameDialog {
+                        rename: false,
+                        text: String::new(),
+                        error: None,
+                        opened: false,
+                    });
+                }
+                if ui
+                    .add_enabled(active.is_some(), egui::Button::new("Rename…"))
+                    .clicked()
+                {
+                    self.name_dialog = Some(NameDialog {
+                        rename: true,
+                        text: active.clone().unwrap_or_default(),
+                        error: None,
+                        opened: false,
+                    });
+                }
+                if ui
+                    .add_enabled(active.is_some(), egui::Button::new("Delete…"))
+                    .clicked()
+                {
+                    self.delete_dialog = true;
+                }
+            });
+        });
+    }
+
+    fn profile_dialogs(&mut self, ui: &mut Ui) {
+        self.name_dialog(ui);
+        self.delete_dialog(ui);
+    }
+
+    fn name_dialog(&mut self, ui: &mut Ui) {
+        let Some(mut dialog) = self.name_dialog.take() else {
+            return;
+        };
+        let (title, action) = if dialog.rename {
+            ("Rename profile", "Rename")
+        } else {
+            ("Save as a new profile", "Save")
+        };
+
+        let modal = egui::Modal::new(egui::Id::unique("profile-name")).show(ui.ctx(), |ui| {
+            ui.set_width(320.0);
+            ui.label(RichText::new(title).strong().size(15.0));
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut dialog.text)
+                    .hint_text("Profile name")
+                    .desired_width(f32::INFINITY),
+            );
+            if !dialog.opened {
+                dialog.opened = true;
+                field.request_focus();
+            }
+            let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            if let Some(error) = &dialog.error {
+                ui.label(RichText::new(error).color(theme::ERROR).small());
+            }
+            ui.add_space(6.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let confirmed = ui
+                    .add(egui::Button::new(RichText::new(action).color(Color32::WHITE)).fill(theme::ACCENT))
+                    .clicked();
+                let cancelled = ui.button("Cancel").clicked();
+                (confirmed || entered, cancelled)
+            })
+            .inner
+        });
+
+        let (confirmed, cancelled) = modal.inner;
+        if cancelled || modal.should_close() {
+            return;
+        }
+        if confirmed {
+            let name = dialog.text.trim().to_owned();
+            let current = self.active.as_ref().map(|profile| profile.name.clone());
+            let result = match profiles::check_name(&name) {
+                Err(error) => Err(error.to_owned()),
+                Ok(()) if dialog.rename => match current {
+                    Some(old) if old == name => Ok(()),
+                    Some(old) => profiles::rename(&self.profile_directory, &old, &name).map(|()| {
+                        self.profiles = profiles::list(&self.profile_directory);
+                        if let Some(profile) = &mut self.active {
+                            profile.name.clone_from(&name);
+                        }
+                    }),
+                    None => Ok(()),
+                },
+                Ok(()) if self.profiles.contains(&name) && current.as_ref() != Some(&name) => {
+                    Err(format!("A profile named “{name}” already exists"))
+                }
+                Ok(()) => self.save_profile(&name),
+            };
+            match result {
+                Ok(()) => return,
+                Err(error) => dialog.error = Some(error),
+            }
+        }
+        self.name_dialog = Some(dialog);
+    }
+
+    fn delete_dialog(&mut self, ui: &mut Ui) {
+        if !self.delete_dialog {
+            return;
+        }
+        let Some(name) = self.active.as_ref().map(|profile| profile.name.clone()) else {
+            self.delete_dialog = false;
+            return;
+        };
+
+        let modal = egui::Modal::new(egui::Id::unique("profile-delete")).show(ui.ctx(), |ui| {
+            ui.set_width(320.0);
+            ui.label(
+                RichText::new(format!("Delete profile “{name}”?"))
+                    .strong()
+                    .size(15.0),
+            );
+            ui.label("The camera keeps its current settings.");
+            ui.add_space(6.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let confirmed = ui
+                    .add(egui::Button::new(RichText::new("Delete").color(Color32::WHITE)).fill(theme::ERROR))
+                    .clicked();
+                let cancelled = ui.button("Cancel").clicked();
+                (confirmed, cancelled)
+            })
+            .inner
+        });
+
+        let (confirmed, cancelled) = modal.inner;
+        if confirmed {
+            match profiles::delete(&self.profile_directory, &name) {
+                Ok(()) => {
+                    self.active = None;
+                    self.status = Status {
+                        level: Level::Info,
+                        text: format!("Profile “{name}” deleted"),
+                    };
+                }
+                Err(error) => self.fail(error),
+            }
+            self.profiles = profiles::list(&self.profile_directory);
+        }
+        if confirmed || cancelled || modal.should_close() {
+            self.delete_dialog = false;
+        }
     }
 
     fn reset_all(&mut self, dump: &Dump) {
@@ -628,14 +946,21 @@ fn capitalised(text: &str) -> String {
 }
 
 impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        let name = self.active.as_ref().map_or("", |profile| profile.name.as_str());
+        storage.set_string(ACTIVE_PROFILE_KEY, name.to_owned());
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.handle_events();
 
         let padded =
             |ui: &Ui| egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(12, 8));
-        egui::Panel::top("top")
-            .frame(padded(ui))
-            .show(ui, |ui| self.top_bar(ui));
+        egui::Panel::top("top").frame(padded(ui)).show(ui, |ui| {
+            self.top_bar(ui);
+            self.profile_bar(ui);
+        });
+        self.profile_dialogs(ui);
         egui::Panel::bottom("status")
             .frame(padded(ui))
             .show(ui, |ui| self.status_bar(ui));

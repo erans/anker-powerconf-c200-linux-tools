@@ -3,6 +3,7 @@ mod backend;
 mod capture;
 mod layout;
 mod preview;
+mod profiles;
 mod theme;
 mod widgets;
 
@@ -12,16 +13,27 @@ use eframe::egui;
 
 fn main() -> eframe::Result {
     // `--screenshot <file>` saves a picture of the window and exits;
-    // `--preview` starts with the video shown.
+    // `--preview` starts with the video shown; `--profile <name>` applies a
+    // profile at start; `--apply <name>` applies it without opening a window.
     let mut arguments = std::env::args().skip(1);
     let mut screenshot = None;
     let mut preview = false;
+    let mut profile = None;
+    let mut device = None;
+    let mut apply = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--screenshot" => screenshot = arguments.next().map(PathBuf::from),
             "--preview" => preview = true,
+            "--profile" => profile = arguments.next(),
+            "--apply" => apply = arguments.next(),
+            "--device" => device = arguments.next(),
             _ => {}
         }
+    }
+
+    if let Some(name) = apply {
+        apply_and_exit(&name, device.as_deref());
     }
 
     let options = eframe::NativeOptions {
@@ -38,6 +50,23 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "anker-c200-ui",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, preview)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, preview, profile)))),
     )
+}
+
+fn apply_and_exit(name: &str, device: Option<&str>) -> ! {
+    let result = profiles::load(&profiles::directory(), name)
+        .and_then(|profile| backend::apply_profile(&profile, device));
+    match result {
+        Ok(skipped) => {
+            for label in skipped {
+                eprintln!("skipped: {label}");
+            }
+            std::process::exit(0)
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1)
+        }
+    }
 }

@@ -163,6 +163,30 @@ impl Cli {
     }
 }
 
+/// Applies a profile without a window: reads the camera, sends the writes
+/// and returns the labels of the settings that had to be skipped.
+pub fn apply_profile(
+    profile: &crate::profiles::Profile,
+    device: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let cli = Cli { path: find_cli() };
+    let device = match device {
+        Some(device) => device.to_owned(),
+        None => cli
+            .devices()?
+            .into_iter()
+            .next()
+            .map(|device| device.path)
+            .ok_or("no camera connected")?,
+    };
+
+    let plan = crate::profiles::plan(profile, &cli.dump(&device)?);
+    for write in &plan.writes {
+        cli.set(&device, write)?;
+    }
+    Ok(plan.skipped)
+}
+
 pub struct Backend {
     requests: Sender<Request>,
     pub events: Receiver<Event>,

@@ -35,6 +35,7 @@ Programma separato in Rust con egui, che usa il CLI come backend.
 | `ui/src/app.rs` | Finestra: barra, sezioni, righe dei controlli, dialoghi di conferma |
 | `ui/src/layout.rs` | Nomi mostrati, raggruppamento in sezioni, testi dei suggerimenti |
 | `ui/src/widgets.rs` | Interruttore e pad pan/tilt |
+| `ui/src/profiles.rs` | Profili: file JSON, ordine di applicazione, confronto con lo stato attuale |
 | `ui/src/preview.rs` | Thread dell'anteprima: decodifica i fotogrammi e li passa alla finestra |
 | `ui/src/capture.rs` | Cattura V4L2 in MJPEG con buffer mappati in memoria, senza librerie esterne |
 | `ui/src/theme.rs` | Colori, raggi, spaziature |
@@ -47,6 +48,30 @@ L'anteprima apre la camera per conto suo, a 1280x720 MJPEG e 30 fps, solo mentre
 spegnendola il thread termina e il device viene rilasciato. I controlli continuano a passare dal CLI,
 che può scrivere anche mentre l'anteprima trasmette. `capture.rs` ridefinisce le strutture di
 `linux/videodev2.h` e ne verifica le dimensioni in compilazione: vale solo per Linux a 64 bit.
+
+### Profili
+
+Un profilo è un file `~/.config/anker-c200/profiles/<nome>.json` (o sotto `$XDG_CONFIG_HOME`) con i
+valori dei controlli mostrati nella finestra:
+
+```json
+{ "name": "Desk", "controls": { "brightness": 60, "zoom_absolute": 200 } }
+```
+
+Regole di applicazione (`profiles::plan`):
+
+- Ordine: prima interruttori e modalità, poi lo zoom, poi gli altri valori, infine pan e tilt.
+- Un valore manuale (temperatura, fuoco, tempo di esposizione) viene scritto solo se nel profilo il
+  suo automatismo è spento.
+- I valori già uguali a quelli della camera non vengono riscritti, tranne `hdr` e `anti_flicker`
+  che non si rileggono.
+- `hdr` e `anti_flicker` entrano nel profilo solo se sono stati impostati dalla finestra, perché
+  altrimenti il loro valore non è noto.
+- Un controllo assente sulla camera viene saltato e segnalato. Lo stesso vale per il ritorno
+  all'esposizione automatica, che la camera non permette.
+
+Il nome del profilo in uso è ricordato tra un avvio e l'altro, ma all'avvio non viene riapplicato:
+serve solo a mostrare se le impostazioni sono cambiate.
 
 I valori scelti nella finestra e non ancora confermati dalla camera sono tenuti a parte e mostrati
 al posto di quelli letti: se dopo la scrittura la camera riporta un valore diverso, la riga di stato
