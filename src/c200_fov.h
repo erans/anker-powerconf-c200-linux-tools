@@ -9,6 +9,13 @@
 #define C200_FOV_SELECTOR 0x10
 #define C200_FOV_PAYLOAD_SIZE 64
 
+struct c200_fov_preset {
+	uint16_t value;
+	const char *name;
+};
+
+const struct c200_fov_preset *c200_fov_presets(size_t *count);
+
 int c200_fov_get(int fd, uint16_t *value);
 int c200_fov_set(int fd, uint16_t value);
 

@@ -8,9 +8,9 @@ Valori letti da una C200 reale il 2026-12-02 (vedi [README.md](README.md#come-so
 | Nome | Selector | Tipo | Valori | Attuale | Note |
 | --- | --- | --- | --- | --- | --- |
 | `fov` | `0x10` | preset | `65` narrow, `78` medium, `95` wide | 95 | Accetta anche un intero qualsiasi 0–65535; l'effetto dei valori non preset non è documentato |
-| `hdr` | `0x13` | bool | on / off | on | |
-| `horizontal_flip` | `0x11` | bool | on / off | off | Specchia l'immagine |
-| `anti_flicker` | `0x12` | u8 | 0–255 accettati dal CLI | 50 | Il valore letto è `50`: verosimilmente la frequenza in Hz (50/60). Valori validi da verificare |
+| `hdr` | `0x13` | bool | on / off | on | La scrittura viene ignorata dal device |
+| `horizontal_flip` | `0x11` | bool | on / off | off | Specchia l'immagine. Scrivibile solo durante lo streaming |
+| `anti_flicker` | `0x12` | u8 | 0–255 accettati dal CLI | 50 | Verosimilmente la frequenza in Hz. La scrittura viene ignorata dal device |
 | `vertical_screen` | `0x0a` | bool | on / off | — | **Non disponibile sull'unità di prova** (`ENOENT`) |
 
 Il device non dichiara min/max/default utili per questi controlli (`GET_MIN` restituisce tutti zeri,
@@ -39,10 +39,13 @@ Il device non dichiara min/max/default utili per questi controlli (`GET_MIN` res
 
 ### Nota su `auto_exposure`
 
-Il driver dichiara il range 0–3 e il valore attuale è `0`, ma interrogando le voci del menu
-risponde solo l'indice `1` ("Manual Mode"). Nello standard UVC i valori sono `0` automatico,
-`1` manuale, `2` priorità tempi, `3` priorità diaframma. Quali siano davvero accettati dalla C200
-va verificato scrivendo sul device prima di esporli nella UI.
+Verificato scrivendo sul device: **solo il valore `1` (manuale) è accettato**. `0`, `2` e `3`
+vengono rifiutati con `EINVAL`, perché la camera dichiara al driver il solo modo manuale.
+La camera però si accende in modo automatico (valore letto `0`).
+
+Conseguenza: una volta passati al manuale **non si può tornare all'automatico via V4L2**; serve
+scollegare e ricollegare la camera. La UI deve avvisare prima di attivare l'esposizione manuale.
+Resta da capire come l'app ufficiale torni all'automatico (probabilmente con un selettore vendor).
 
 ### Dipendenze tra controlli
 
@@ -59,4 +62,23 @@ dell'automatismo.
 ### Sovrapposizione `anti_flicker` / `power_line_frequency`
 
 Esistono due controlli per lo stesso scopo: quello Anker (`anti_flicker` = 50) e quello standard
-(`power_line_frequency` = 1, cioè 50 Hz). Non è noto se la camera li tenga sincronizzati.
+(`power_line_frequency` = 1, cioè 50 Hz). Sono indipendenti: cambiare l'uno non modifica l'altro.
+
+## Comportamenti verificati sul device
+
+Prove del 2026-12-02 con scritture reali.
+
+| Prova | Esito |
+| --- | --- |
+| Scrittura dei controlli V4L2 durante lo streaming | Funziona (`brightness`, `zoom_absolute`) |
+| Scrittura di `fov` | Funziona sia a camera ferma sia in streaming |
+| Scrittura di `horizontal_flip` | **Funziona solo in streaming**; a camera ferma viene ignorata senza errore |
+| Scrittura di `hdr` | **Ignorata**: resta `on` a ogni risoluzione, ferma o in streaming |
+| Scrittura di `anti_flicker` | **Ignorata**: resta `50` con qualsiasi valore |
+| `auto_exposure` | Accetta solo `1`; vedi nota sopra |
+
+Per `hdr` e `anti_flicker` è probabile che il formato del payload in scrittura sia diverso da
+quello usato dal CLI (come per `fov`, che richiede il prefisso `00 01`). Finché non è chiarito,
+la UI li mostra ma deve sempre rileggere il valore dopo la scrittura e segnalare se non è cambiato.
+
+Formati video disponibili: MJPEG e H.264 fino a 2560x1440, YUYV fino a 640x480.

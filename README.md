@@ -120,7 +120,18 @@ Set a control:
 ./build/anker-powerconf-c200-linux-tools set brightness 60
 ```
 
-Use a different device node:
+Machine-readable output, used by the graphical interface:
+
+```sh
+./build/anker-powerconf-c200-linux-tools list-devices
+./build/anker-powerconf-c200-linux-tools dump
+./build/anker-powerconf-c200-linux-tools --json set brightness 60
+```
+
+`dump` prints every control as JSON with its value, range, default, menu choices and whether it is
+available and active on the connected camera.
+
+The first connected C200 is used automatically. Use a different device node:
 
 ```sh
 ./build/anker-powerconf-c200-linux-tools --device /dev/video0 get fov

@@ -4,15 +4,20 @@
 
 ```
 src/
-  c200_fov_cli.c     301 righe  main(), parsing argomenti, get/set, controlli V4L2
-  c200_controls.c     75 righe  tabella dei controlli, parsing dei booleani
-  c200_controls.h     29 righe
-  c200_vendor.c      166 righe  ioctl verso la Extension Unit UVC (controlli Anker)
-  c200_vendor.h       17 righe
-  c200_fov.c          84 righe  controllo FOV: preset, parsing, formattazione
-  c200_fov.h          20 righe
+  c200_fov_cli.c                main(), parsing argomenti, get/set, controlli V4L2
+  c200_controls.c               tabella dei controlli, parsing dei booleani
+  c200_controls.h             
+  c200_vendor.c                 ioctl verso la Extension Unit UVC (controlli Anker)
+  c200_vendor.h               
+  c200_fov.c                    controllo FOV: preset, parsing, formattazione
+  c200_fov.h                    
+  c200_device.c                 ricerca della camera in sysfs (VID:PID 291a:3369)
+  c200_device.h
+  c200_json.c                   scrittura di stringhe JSON
+  c200_json.h
 tests/
-  test_c200_fov.c     66 righe  test delle funzioni pure del FOV
+  test_c200_fov.c               test delle funzioni pure del FOV
+  test_c200_core.c              test di registro, booleani, preset e JSON
 scripts/
   package-release.sh            build + tarball + sha256
 .github/workflows/              build.yml, create-tag.yml, release.yml
@@ -68,7 +73,7 @@ Contiene `main()`, le due funzioni V4L2 (`v4l2_get_value`, `v4l2_set_value`) e i
 
 `anker-powerconf-c200-linux-tools [--device /dev/videoN] set hdr on`
 
-1. Legge `--device` (default `/dev/video0`).
+1. Legge le opzioni `--device` e `--json`.
 2. Risolve `get-fov` / `set-fov` come alias di `get fov` / `set fov`.
 3. Cerca il controllo nel registro; se non esiste esce con codice 2.
 4. Apre il device in `O_RDWR`.
@@ -77,6 +82,23 @@ Contiene `main()`, le due funzioni V4L2 (`v4l2_get_value`, `v4l2_set_value`) e i
 7. Chiude il device.
 
 `list-controls` non apre il device: stampa solo la tabella statica (nome e descrizione).
+
+### Comandi per l'uso da programma
+
+| Comando | Output |
+| --- | --- |
+| `list-devices` | Le C200 collegate, una per riga; con `--json` un array `[{"path","name"}]` |
+| `dump` | Tutti i controlli in JSON, con una sola apertura del device |
+| `--json get <controllo>` | L'oggetto JSON del singolo controllo |
+| `--json set <controllo> <valore>` | Il `dump` completo dopo la scrittura, perché altri controlli possono essere cambiati |
+
+Senza `--device` viene usata la prima C200 trovata in sysfs (nodo con `index` 0); se non ce n'è
+nessuna si ricade su `/dev/video0`.
+
+Ogni controllo nel JSON ha `name`, `source` (`vendor` o `v4l2`), `type` (`bool`, `int`, `choice`),
+`description` e `available`. Se disponibile ha anche `value` e, secondo il tipo, `min`/`max`/`step`
+oppure `choices` (`[{"value","label"}]`). I controlli V4L2 aggiungono `default` e `inactive`.
+Un controllo a cui il device non risponde ha `available: false` e nessun altro campo.
 
 ### Codici di uscita e output
 
@@ -93,19 +115,12 @@ Formato del valore su stdout: `on`/`off` per i booleani, un intero per gli altri
 
 Rilevanti per la UI:
 
-- **Nessuna informazione sui range.** Il CLI non interroga mai min/max/step/default né le voci
-  dei menu. Un valore fuori range viene rifiutato dal kernel (`ERANGE`/`EINVAL`).
-- **Nessun output strutturato.** Solo testo, un valore per invocazione. Leggere tutti i 21
-  controlli richiede 21 processi.
-- **Nessuna ricerca automatica del device.** Il default è `/dev/video0`. La C200 crea due nodi:
-  solo il primo (`index0`) accetta i controlli, il secondo è il nodo dei metadati e risponde
-  `Inappropriate ioctl for device`. Il percorso stabile è
-  `/dev/v4l/by-id/usb-Anker_PowerConf_C200_*-video-index0`.
-- **Nessun controllo che il device sia una C200.** VID:PID non viene verificato.
-- **`vertical_screen` non funziona sull'unità di prova**: `get` fallisce con `ENOENT`
-  (vedi [protocollo-vendor.md](protocollo-vendor.md#selettori)).
-- **Controlli inattivi.** `white_balance_temperature`, `exposure_time_absolute` e
-  `focus_absolute` sono inattivi finché il rispettivo automatismo è acceso; il CLI non lo segnala.
+- **Un processo per operazione.** Ogni lettura o scrittura è un avvio del binario.
+- **Nessun controllo sul successo reale della scrittura.** Alcuni controlli Anker accettano la
+  scrittura senza applicarla (vedi [controlli.md](controlli.md#comportamenti-verificati-sul-device)):
+  bisogna confrontare il valore riletto con quello richiesto.
+- **`vertical_screen` non è disponibile sull'unità di prova** (vedi
+  [protocollo-vendor.md](protocollo-vendor.md#selettori)).
 
 Qualità del codice:
 
@@ -115,5 +130,5 @@ Qualità del codice:
   il codice usa correttamente la lunghezza letta con `GET_LEN`.
 - `c200_fov_describe_value` restituisce un buffer statico: non è rientrante.
 - `parse_i32` converte da `long` a `int32_t` senza controllare l'overflow.
-- I test coprono solo le funzioni pure del FOV; nulla su registro, booleani o CLI.
+- I test non coprono il parsing degli argomenti né gli ioctl, che richiedono la camera.
 - Il link alle release nel README punta ancora al repository originale.

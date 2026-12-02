@@ -7,6 +7,21 @@
 #include <string.h>
 #include <strings.h>
 
+static const struct c200_fov_preset C200_FOV_PRESETS[] = {
+	{65, "narrow"},
+	{78, "medium"},
+	{95, "wide"},
+};
+
+const struct c200_fov_preset *c200_fov_presets(size_t *count)
+{
+	if (count != NULL) {
+		*count = sizeof(C200_FOV_PRESETS) / sizeof(C200_FOV_PRESETS[0]);
+	}
+
+	return C200_FOV_PRESETS;
+}
+
 int c200_fov_get(int fd, uint16_t *value)
 {
 	return c200_vendor_get_u16(fd, C200_FOV_SELECTOR, value, 2);
