@@ -583,10 +583,11 @@ impl App {
             return;
         };
 
+        // With the video on, wait longer so the frame rate has been measured.
         shot.frames += 1;
         if shot.done.load(Ordering::Relaxed) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        } else if shot.frames == 60 {
+        } else if shot.frames == if self.preview_on { 240 } else { 60 } {
             let (path, done, wake) = (shot.path.clone(), Arc::clone(&shot.done), ctx.clone());
             ctx.request_screenshot(move |picture| {
                 let [width, height] = picture.resolution();
