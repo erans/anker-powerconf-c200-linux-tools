@@ -2,17 +2,19 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 
 use crate::backend::{Backend, Control, ControlType, Device, Dump, Event, Request, Write};
 use crate::preview::Preview;
 use crate::profiles::{self, Profile};
+use crate::settings::{self, Settings};
 use crate::widgets::{self, Axis};
 use crate::{layout, theme};
 
-/// Where the name of the profile in use is remembered between runs.
-const ACTIVE_PROFILE_KEY: &str = "active_profile";
+/// How often the settings file is checked for changes made from the tray.
+const SETTINGS_CHECK: Duration = Duration::from_secs(1);
 
 /// The V4L2 menu value for manual exposure, the only one the C200 accepts.
 const MANUAL_EXPOSURE: i32 = 1;
@@ -55,6 +57,11 @@ pub struct App {
     apply_on_connect: Option<String>,
     name_dialog: Option<NameDialog>,
     delete_dialog: bool,
+    settings: Settings,
+    settings_seen: Option<SystemTime>,
+    settings_checked: Instant,
+    settings_dialog: bool,
+    start_at_login: bool,
     /// Whether the user wants the video shown.
     preview_on: bool,
     /// The running capture; absent while the preview is off or no camera is connected.
@@ -97,13 +104,15 @@ impl App {
         theme::apply(&cc.egui_ctx);
 
         let profile_directory = profiles::directory();
+        let settings = settings::load();
+        cc.egui_ctx.set_theme(theme_preference(settings.theme));
         // The remembered profile is only marked as the one in use; applying
         // happens when it is asked for on the command line.
-        let active = cc
-            .storage
-            .and_then(|storage| storage.get_string(ACTIVE_PROFILE_KEY))
+        let active = settings
+            .active_profile
+            .as_ref()
             .filter(|_| profile.is_none())
-            .and_then(|name| profiles::load(&profile_directory, &name).ok());
+            .and_then(|name| profiles::load(&profile_directory, name).ok());
 
         let ctx = cc.egui_ctx.clone();
         Self {
@@ -123,6 +132,11 @@ impl App {
             apply_on_connect: profile,
             name_dialog: None,
             delete_dialog: false,
+            settings,
+            settings_seen: settings::modified(),
+            settings_checked: Instant::now(),
+            settings_dialog: false,
+            start_at_login: settings::starts_at_login(),
             preview_on: preview,
             preview: None,
             texture: None,
@@ -374,6 +388,93 @@ impl App {
     fn profile_dialogs(&mut self, ui: &mut Ui) {
         self.name_dialog(ui);
         self.delete_dialog(ui);
+        self.settings_dialog(ui);
+    }
+
+    /// Keeps the settings file and the window in step, in both directions.
+    fn sync_settings(&mut self) {
+        // Changes made from the tray: another profile was applied there.
+        if self.settings_checked.elapsed() >= SETTINGS_CHECK {
+            self.settings_checked = Instant::now();
+            let modified = settings::modified();
+            if modified != self.settings_seen {
+                self.settings_seen = modified;
+                self.settings = settings::load();
+                let name = self.settings.active_profile.clone();
+                if name != self.active.as_ref().map(|profile| profile.name.clone()) {
+                    self.active = name.and_then(|name| profiles::load(&self.profile_directory, &name).ok());
+                    self.profiles = profiles::list(&self.profile_directory);
+                }
+            }
+        }
+
+        // Changes made here: the profile in use is recorded for the tray.
+        let name = self.active.as_ref().map(|profile| profile.name.clone());
+        if name != self.settings.active_profile {
+            self.settings.active_profile = name;
+            self.save_settings();
+        }
+    }
+
+    fn save_settings(&mut self) {
+        if let Err(error) = settings::save(&self.settings) {
+            self.fail(error);
+        }
+        self.settings_seen = settings::modified();
+    }
+
+    fn settings_dialog(&mut self, ui: &mut Ui) {
+        if !self.settings_dialog {
+            return;
+        }
+        let before = self.settings.clone();
+        let mut start_at_login = self.start_at_login;
+
+        let modal = egui::Modal::new(egui::Id::unique("settings")).show(ui.ctx(), |ui| {
+            ui.set_width(340.0);
+            ui.label(RichText::new("Settings").strong().size(15.0));
+            ui.add_space(4.0);
+
+            ui.horizontal(|ui| {
+                ui.label("Theme");
+                for (label, theme) in [
+                    ("System", settings::Theme::System),
+                    ("Light", settings::Theme::Light),
+                    ("Dark", settings::Theme::Dark),
+                ] {
+                    ui.selectable_value(&mut self.settings.theme, theme, label);
+                }
+            });
+            ui.checkbox(
+                &mut self.settings.close_to_tray,
+                "Keep running in the tray when the window is closed",
+            );
+            ui.checkbox(
+                &mut self.settings.auto_restore,
+                "Apply the profile in use when the camera is connected",
+            );
+            ui.checkbox(&mut start_at_login, "Start in the tray at login");
+
+            ui.add_space(6.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.button("Close").clicked()
+            })
+            .inner
+        });
+
+        if self.settings != before {
+            ui.ctx().set_theme(theme_preference(self.settings.theme));
+            self.save_settings();
+        }
+        if start_at_login != self.start_at_login {
+            match settings::set_start_at_login(start_at_login) {
+                Ok(()) => self.start_at_login = start_at_login,
+                Err(error) => self.fail(error),
+            }
+        }
+        if modal.inner || modal.should_close() {
+            self.settings_dialog = false;
+        }
     }
 
     fn name_dialog(&mut self, ui: &mut Ui) {
@@ -541,6 +642,11 @@ impl App {
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button("Settings").clicked() {
+                    self.start_at_login = settings::starts_at_login();
+                    self.settings_dialog = true;
+                }
+
                 let button = ui.add_enabled(self.dump.is_some(), egui::Button::new("Reset all"));
                 if button.on_hover_text("Restore the factory values").clicked() {
                     self.confirm = Confirm::ResetAll;
@@ -926,6 +1032,14 @@ impl App {
     }
 }
 
+fn theme_preference(theme: settings::Theme) -> egui::ThemePreference {
+    match theme {
+        settings::Theme::System => egui::ThemePreference::System,
+        settings::Theme::Light => egui::ThemePreference::Light,
+        settings::Theme::Dark => egui::ThemePreference::Dark,
+    }
+}
+
 fn row_label(ui: &mut Ui, name: &str) {
     let height = ui.spacing().interact_size.y;
     ui.allocate_ui_with_layout(
@@ -946,13 +1060,9 @@ fn capitalised(text: &str) -> String {
 }
 
 impl eframe::App for App {
-    fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        let name = self.active.as_ref().map_or("", |profile| profile.name.as_str());
-        storage.set_string(ACTIVE_PROFILE_KEY, name.to_owned());
-    }
-
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.handle_events();
+        self.sync_settings();
 
         let padded =
             |ui: &Ui| egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(12, 8));

@@ -95,13 +95,14 @@ Aggiornato al 2026-12-03.
 
 | Iterazione | Stato |
 | --- | --- |
-| 0 — Verifiche e fondamenta | In corso: manca il prototipo della tray su Wayland. Persistenza verificata: la camera conserva le impostazioni allo scollegamento e torna all'esposizione automatica |
+| 0 — Verifiche e fondamenta | Completata. La camera conserva le impostazioni allo scollegamento e torna all'esposizione automatica |
 | 1 — CLI come backend | Completata, con una differenza: `--json set` restituisce il `dump` completo |
-| 2 — Prima versione utilizzabile | Completata; da provare a mano sulla camera |
-| 3 — Grafica e rifinitura | Parziale: fatti stile, campo numerico, pulsanti FOV, pad pan/tilt, reset. Mancano selettore del tema e impostazioni |
+| 2 — Prima versione utilizzabile | Completata |
+| 3 — Grafica e rifinitura | Completata |
 | 4 — Anteprima video | Completata: 1280x720 a 30 fps, controlli scrivibili durante il video, camera rilasciata allo spegnimento. La finestra non cambia larghezza se il gestore delle finestre la impone |
-| 5 — Profili | Scritta. Verificati sulla camera: applicazione da riga di comando e all'avvio, indicatore di modifica, profilo ricordato tra un avvio e l'altro. Da provare a mano i dialoghi Save as, Rename e Delete |
-| 6–8 | Da fare |
+| 5 — Profili | Completata |
+| 6 — Tray e ripristino automatico | Scritta e verificata su KDE Wayland, tranne il ripristino allo scollegamento fisico e la finestra delle impostazioni, da provare a mano. Un secondo avvio riapre la finestra se è chiusa, ma non può portarla in primo piano se è già aperta: Wayland non lo consente |
+| 7–8 | Da fare |
 
 Esiti delle verifiche dell'iterazione 0: [controlli.md](controlli.md#comportamenti-verificati-sul-device).
 Hanno cambiato il progetto in tre punti:

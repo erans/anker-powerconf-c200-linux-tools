@@ -187,6 +187,24 @@ pub fn apply_profile(
     Ok(plan.skipped)
 }
 
+/// The first camera connected, if any.
+pub fn first_camera() -> Option<String> {
+    let cli = Cli { path: find_cli() };
+    cli.devices().ok()?.into_iter().next().map(|device| device.path)
+}
+
+/// Writes one integer control on the first camera, without a window.
+pub fn write_now(name: &str, value: i32) -> Result<(), String> {
+    let cli = Cli { path: find_cli() };
+    let device = first_camera().ok_or("no camera connected")?;
+    let write = Write {
+        name: name.to_owned(),
+        value,
+        is_bool: false,
+    };
+    cli.set(&device, &write).map(|_| ())
+}
+
 pub struct Backend {
     requests: Sender<Request>,
     pub events: Receiver<Event>,

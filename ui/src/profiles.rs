@@ -28,14 +28,8 @@ pub struct Plan {
     pub skipped: Vec<String>,
 }
 
-/// `$XDG_CONFIG_HOME/anker-c200/profiles`, falling back to `~/.config`.
 pub fn directory() -> PathBuf {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    config.join("anker-c200").join("profiles")
+    crate::settings::directory().join("profiles")
 }
 
 /// The name doubles as the file name, so it must be safe as one.

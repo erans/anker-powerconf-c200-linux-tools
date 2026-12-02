@@ -35,6 +35,8 @@ Programma separato in Rust con egui, che usa il CLI come backend.
 | `ui/src/app.rs` | Finestra: barra, sezioni, righe dei controlli, dialoghi di conferma |
 | `ui/src/layout.rs` | Nomi mostrati, raggruppamento in sezioni, testi dei suggerimenti |
 | `ui/src/widgets.rs` | Interruttore e pad pan/tilt |
+| `ui/src/daemon.rs` | Processo residente: icona nella tray, apertura della finestra, ripristino del profilo |
+| `ui/src/settings.rs` | Impostazioni condivise tra finestra e tray, avvio al login |
 | `ui/src/profiles.rs` | Profili: file JSON, ordine di applicazione, confronto con lo stato attuale |
 | `ui/src/preview.rs` | Thread dell'anteprima: decodifica i fotogrammi e li passa alla finestra |
 | `ui/src/capture.rs` | Cattura V4L2 in MJPEG con buffer mappati in memoria, senza librerie esterne |
@@ -48,6 +50,25 @@ L'anteprima apre la camera per conto suo, a 1280x720 MJPEG e 30 fps, solo mentre
 spegnendola il thread termina e il device viene rilasciato. I controlli continuano a passare dal CLI,
 che può scrivere anche mentre l'anteprima trasmette. `capture.rs` ridefinisce le strutture di
 `linux/videodev2.h` e ne verifica le dimensioni in compilazione: vale solo per Linux a 64 bit.
+
+### Due processi: tray e finestra
+
+Avviato senza opzioni, il programma diventa il processo residente: registra l'icona nella tray
+(protocollo StatusNotifierItem via D-Bus, crate `ksni`) e apre la finestra come processo figlio,
+rilanciando sé stesso con `--window`. Chiudere la finestra termina solo il figlio. Questa scelta
+evita di nascondere una finestra, cosa che su Wayland non è supportata, e libera memoria e camera
+quando la finestra è chiusa.
+
+- **Una sola istanza.** Il processo residente ascolta su un socket Unix in `$XDG_RUNTIME_DIR`. Un
+  secondo avvio gli chiede di mostrare la finestra ed esce.
+- **Senza tray.** Se il desktop non offre una tray, il processo termina quando la finestra si chiude.
+- **Ripristino.** Ogni 2 secondi il processo controlla se la camera è presente; quando compare
+  applica il profilo in uso, se l'opzione è attiva. Con `--hidden` lo fa anche all'avvio.
+- **Impostazioni.** `~/.config/anker-c200/settings.json` contiene tema, comportamento alla chiusura,
+  ripristino automatico e nome del profilo in uso. Lo scrivono entrambi i processi; la finestra lo
+  rilegge quando cambia, così un profilo applicato dalla tray compare anche lì.
+- **Avvio al login.** L'opzione crea `~/.config/autostart/anker-c200-ui.desktop`, che lancia il
+  programma con `--hidden`. Il file contiene il percorso dell'eseguibile al momento dell'attivazione.
 
 ### Profili
 
@@ -70,8 +91,8 @@ Regole di applicazione (`profiles::plan`):
 - Un controllo assente sulla camera viene saltato e segnalato. Lo stesso vale per il ritorno
   all'esposizione automatica, che la camera non permette.
 
-Il nome del profilo in uso è ricordato tra un avvio e l'altro, ma all'avvio non viene riapplicato:
-serve solo a mostrare se le impostazioni sono cambiate.
+Il nome del profilo in uso è ricordato in `settings.json`. Aprendo la finestra non viene riapplicato:
+lo riapplica solo il processo residente, al collegamento della camera o all'avvio con `--hidden`.
 
 I valori scelti nella finestra e non ancora confermati dalla camera sono tenuti a parte e mostrati
 al posto di quelli letti: se dopo la scrittura la camera riporta un valore diverso, la riga di stato

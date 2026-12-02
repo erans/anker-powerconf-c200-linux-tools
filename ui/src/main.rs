@@ -1,9 +1,11 @@
 mod app;
 mod backend;
 mod capture;
+mod daemon;
 mod layout;
 mod preview;
 mod profiles;
+mod settings;
 mod theme;
 mod widgets;
 
@@ -14,13 +16,17 @@ use eframe::egui;
 fn main() -> eframe::Result {
     // `--screenshot <file>` saves a picture of the window and exits;
     // `--preview` starts with the video shown; `--profile <name>` applies a
-    // profile at start; `--apply <name>` applies it without opening a window.
+    // profile at start; `--apply <name>` applies it without opening a window;
+    // `--hidden` starts in the tray only. `--window` is used internally by the
+    // tray process to open the window itself.
     let mut arguments = std::env::args().skip(1);
     let mut screenshot = None;
     let mut preview = false;
     let mut profile = None;
     let mut device = None;
     let mut apply = None;
+    let mut hidden = false;
+    let mut window = false;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--screenshot" => screenshot = arguments.next().map(PathBuf::from),
@@ -28,12 +34,28 @@ fn main() -> eframe::Result {
             "--profile" => profile = arguments.next(),
             "--apply" => apply = arguments.next(),
             "--device" => device = arguments.next(),
+            "--hidden" => hidden = true,
+            "--window" => window = true,
             _ => {}
         }
     }
 
     if let Some(name) = apply {
         apply_and_exit(&name, device.as_deref());
+    }
+
+    // Normally this process becomes the tray icon and opens the window as a
+    // child. A screenshot is taken by a window on its own.
+    if !window && screenshot.is_none() {
+        let mut passed = Vec::new();
+        if preview {
+            passed.push("--preview".to_owned());
+        }
+        if let Some(name) = profile {
+            passed.extend(["--profile".to_owned(), name]);
+        }
+        daemon::run(&passed, hidden);
+        return Ok(());
     }
 
     let options = eframe::NativeOptions {

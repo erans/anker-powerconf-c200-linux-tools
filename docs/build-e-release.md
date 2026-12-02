@@ -46,6 +46,7 @@ Profili da riga di comando:
 | `--profile <nome>` | Apre la finestra e applica il profilo appena la camera risponde |
 | `--apply <nome>` | Applica il profilo ed esce senza aprire la finestra; codice 1 se fallisce. Le impostazioni saltate sono elencate su stderr |
 | `--device /dev/videoN` | Con `--apply`, sceglie la camera; altrimenti la prima trovata |
+| `--hidden` | Avvia solo l'icona nella tray, senza finestra, e applica il profilo in uso |
 
 ## Permessi
 
