@@ -159,10 +159,11 @@ L'invio a Flathub è possibile ma non è stato fatto. Cosa manca:
 - Tarball e `.deb` amd64: costruiti in locale; verificati contenuto, checksum, installazione ed
   esecuzione da un prefisso di prova con `install.sh`.
 - Installazione del `.deb` con `apt`: da provare.
-- AppImage e pacchetti arm64: mai costruiti; il primo riscontro sarà il workflow di release.
+- Release `v0.1.0`: il workflow ha costruito e pubblicato tutti i file per amd64 e arm64, Flatpak
+  compreso. L'AppImage x86_64 scaricata dalla release si avvia e legge la camera. I pacchetti arm64
+  non sono mai stati eseguiti: manca una macchina di prova.
 - Flatpak x86_64: costruito in locale senza rete e installato per l'utente. Verificati su KDE
   Wayland con la camera collegata: lettura e scrittura dei controlli, anteprima a 1280x720,
   icona nella tray, campo visivo dal menu della tray, secondo avvio che riapre la finestra, Quit,
   avvio al login attivato e disattivato tramite il portale.
-- Flatpak: non verificati il bundle aarch64, il job del workflow di release e il ripristino del
-  profilo al collegamento fisico della camera.
+- Flatpak: non verificato il ripristino del profilo al collegamento fisico della camera.

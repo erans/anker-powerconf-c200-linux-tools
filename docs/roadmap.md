@@ -102,8 +102,8 @@ Aggiornato al 2026-12-03.
 | 4 — Anteprima video | Completata: 1280x720 a 30 fps, controlli scrivibili durante il video, camera rilasciata allo spegnimento. La finestra non cambia larghezza se il gestore delle finestre la impone |
 | 5 — Profili | Completata |
 | 6 — Tray e ripristino automatico | Scritta e verificata su KDE Wayland, tranne il ripristino allo scollegamento fisico e la finestra delle impostazioni, da provare a mano. Un secondo avvio riapre la finestra se è chiusa, ma non può portarla in primo piano se è già aperta: Wayland non lo consente |
-| 7 — Pacchetti nativi | Scritta. Tarball e `.deb` amd64 costruiti e controllati in locale. Da provare: installazione del `.deb` con `apt`, AppImage e pacchetti arm64, che non sono mai stati costruiti |
-| 8 — Flatpak | Scritta e verificata su KDE Wayland per x86_64: build senza rete, controlli e anteprima nella sandbox, tray, avvio al login tramite il portale Background. Il bundle è prodotto dal workflow di release, mai eseguito. Flathub: valutato, non inviato; vedi `build-e-release.md` |
+| 7 — Pacchetti nativi | Scritta. Tarball e `.deb` amd64 costruiti e controllati in locale. Pubblicati con la release `v0.1.0`; l'AppImage x86_64 è stata provata. Da provare: installazione del `.deb` con `apt` e i pacchetti arm64 |
+| 8 — Flatpak | Scritta e verificata su KDE Wayland per x86_64: build senza rete, controlli e anteprima nella sandbox, tray, avvio al login tramite il portale Background. Il bundle è pubblicato con la release `v0.1.0`. Flathub: valutato, non inviato; vedi `build-e-release.md` |
 
 Esiti delle verifiche dell'iterazione 0: [controlli.md](controlli.md#comportamenti-verificati-sul-device).
 Hanno cambiato il progetto in tre punti:
