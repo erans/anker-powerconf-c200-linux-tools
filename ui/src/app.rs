@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 
-use crate::backend::{Backend, Control, ControlType, Device, Dump, Event, Request, Write};
+use crate::backend::{Backend, Control, ControlType, Device, Dump, Event, Problem, Request, Write};
 use crate::preview::Preview;
 use crate::profiles::{self, Profile};
 use crate::settings::{self, Settings};
@@ -15,6 +15,10 @@ use crate::{layout, theme};
 
 /// How often the settings file is checked for changes made from the tray.
 const SETTINGS_CHECK: Duration = Duration::from_secs(1);
+/// How long a confirmation stays in the status bar.
+const NOTICE_TIME: Duration = Duration::from_secs(4);
+/// A write slower than this shows the activity indicator.
+const SLOW_WRITE: Duration = Duration::from_millis(400);
 
 /// The V4L2 menu value for manual exposure, the only one the C200 accepts.
 const MANUAL_EXPOSURE: i32 = 1;
@@ -28,6 +32,8 @@ enum Level {
 struct Status {
     level: Level,
     text: String,
+    /// When the text gives way to the connection state again.
+    expires: Option<Instant>,
 }
 
 #[derive(PartialEq)]
@@ -47,6 +53,10 @@ pub struct App {
     edits: HashMap<String, i32>,
     /// The last value written to controls the camera cannot report back.
     remembered: HashMap<String, i32>,
+    /// Since when a write has been waiting for the camera.
+    writing_since: Option<Instant>,
+    /// What keeps the camera out of reach, shown in place of the controls.
+    problem: Option<Problem>,
     status: Status,
     confirm: Confirm,
     profile_directory: PathBuf,
@@ -123,9 +133,12 @@ impl App {
             dump: None,
             edits: HashMap::new(),
             remembered: HashMap::new(),
+            writing_since: None,
+            problem: None,
             status: Status {
                 level: Level::Info,
                 text: "Looking for the camera…".into(),
+                expires: None,
             },
             confirm: Confirm::None,
             profiles: profiles::list(&profile_directory),
@@ -157,26 +170,50 @@ impl App {
                 Event::Devices(devices) => self.devices = devices,
                 Event::NoCamera => {
                     self.dump = None;
+                    self.problem = None;
                     self.edits.clear();
                     self.remembered.clear();
-                    self.status = Status {
-                        level: Level::Info,
-                        text: "No camera connected".into(),
-                    };
+                    self.rest();
                 }
-                Event::Error(text) => {
-                    self.status = Status {
-                        level: Level::Error,
-                        text,
-                    }
+                Event::Error(problem) => {
+                    // Nothing sent so far can be checked: show what the camera last reported.
+                    self.edits.clear();
+                    self.fail(problem.text());
+                    self.problem = Some(problem);
                 }
+                Event::WriteFailed { write, error } => self.reject_write(&write, &error),
                 Event::State { dump, applied } => self.accept_state(dump, &applied),
             }
+        }
+
+        if self.edits.is_empty() {
+            self.writing_since = None;
+        } else if self.writing_since.is_none() {
+            self.writing_since = Some(Instant::now());
+        }
+    }
+
+    /// The camera refused a value: the control goes back to what it reports.
+    fn reject_write(&mut self, write: &Write, error: &str) {
+        if self.edits.get(&write.name) == Some(&write.value) {
+            self.edits.remove(&write.name);
+        }
+        let label = layout::label(&write.name);
+        if layout::needs_streaming(&write.name) && !self.preview_on {
+            self.fail(format!(
+                "Could not set {label}: it only changes while the camera is in use. Turn on Preview and try again"
+            ));
+        } else {
+            // The tool names the control and the device before the reason.
+            let reason = error.rsplit_once(": ").map_or(error, |(_, reason)| reason);
+            self.fail(format!("Could not set {label}: {reason}"));
         }
     }
 
     fn accept_state(&mut self, dump: Dump, applied: &[Write]) {
-        let was_connected = self.dump.is_some();
+        let recovered = self.dump.is_none() || self.problem.is_some();
+        let mut confirmed = false;
+        let mut kept = None;
 
         for write in applied {
             // A newer edit for the same control may already be on its way.
@@ -185,30 +222,25 @@ impl App {
             }
             self.edits.remove(&write.name);
 
-            let actual = dump.control(&write.name).and_then(|control| control.value);
             if layout::is_write_only(&write.name) {
+                self.remembered.insert(write.name.clone(), write.value);
                 continue;
             }
-            if actual != Some(write.value) {
-                self.status = Status {
-                    level: Level::Warning,
-                    text: layout::not_applied_hint(&write.name).into(),
-                };
-            } else if !matches!(self.status.level, Level::Info) {
-                self.status = Status {
-                    level: Level::Info,
-                    text: format!("Connected: {}", dump.device),
-                };
+            let actual = dump.control(&write.name).and_then(|control| control.value);
+            if actual == Some(write.value) {
+                confirmed = true;
+            } else {
+                kept = Some(layout::not_applied_hint(&write.name));
             }
         }
 
-        if !was_connected {
-            self.status = Status {
-                level: Level::Info,
-                text: format!("Connected: {}", dump.device),
-            };
-        }
         self.dump = Some(dump);
+        self.problem = None;
+        if let Some(hint) = kept {
+            self.warn(hint.into());
+        } else if recovered || (confirmed && !matches!(self.status.level, Level::Info)) {
+            self.rest();
+        }
 
         if let Some(name) = self.apply_on_connect.take() {
             self.apply_profile(&name);
@@ -216,11 +248,7 @@ impl App {
     }
 
     fn shown_value(&self, control: &Control) -> i32 {
-        self.edits
-            .get(&control.name)
-            .copied()
-            .or(control.value)
-            .unwrap_or(0)
+        self.known_value(control).or(control.value).unwrap_or(0)
     }
 
     fn set(&mut self, control: &Control, value: i32) {
@@ -233,9 +261,6 @@ impl App {
 
     fn write(&mut self, write: Write) {
         self.edits.insert(write.name.clone(), write.value);
-        if layout::is_write_only(&write.name) {
-            self.remembered.insert(write.name.clone(), write.value);
-        }
         self.backend.send(Request::Set(write));
     }
 
@@ -243,10 +268,11 @@ impl App {
     /// shows, or nothing for controls the camera cannot report and the user
     /// has not set yet.
     fn known_value(&self, control: &Control) -> Option<i32> {
+        let edited = self.edits.get(&control.name).copied();
         if layout::is_write_only(&control.name) {
-            self.remembered.get(&control.name).copied()
+            edited.or_else(|| self.remembered.get(&control.name).copied())
         } else {
-            self.edits.get(&control.name).copied().or(control.value)
+            edited.or(control.value)
         }
     }
 
@@ -254,7 +280,54 @@ impl App {
         self.status = Status {
             level: Level::Error,
             text,
+            expires: None,
         };
+    }
+
+    fn warn(&mut self, text: String) {
+        self.status = Status {
+            level: Level::Warning,
+            text,
+            expires: None,
+        };
+    }
+
+    /// Confirms something the user did, for a few seconds.
+    fn notice(&mut self, text: String) {
+        self.status = Status {
+            level: Level::Info,
+            text,
+            expires: Some(Instant::now() + NOTICE_TIME),
+        };
+    }
+
+    /// Puts the connection state back in the status bar.
+    fn rest(&mut self) {
+        if let (None, Some(problem)) = (&self.dump, &self.problem) {
+            self.fail(problem.text());
+            return;
+        }
+        let text = match &self.dump {
+            Some(dump) => match self.devices.iter().find(|device| device.path == dump.device) {
+                Some(device) => format!("Connected: {} · {}", device.short_name(), dump.device),
+                None => format!("Connected: {}", dump.device),
+            },
+            None => "No camera connected".into(),
+        };
+        self.status = Status {
+            level: Level::Info,
+            text,
+            expires: None,
+        };
+    }
+
+    fn expire_status(&mut self, ctx: &egui::Context) {
+        if let Some(expires) = self.status.expires {
+            match expires.checked_duration_since(Instant::now()) {
+                Some(left) if !left.is_zero() => ctx.request_repaint_after(left),
+                _ => self.rest(),
+            }
+        }
     }
 
     fn apply_profile(&mut self, name: &str) {
@@ -267,17 +340,14 @@ impl App {
                 for write in plan.writes {
                     self.write(write);
                 }
-                self.status = if plan.skipped.is_empty() {
-                    Status {
-                        level: Level::Info,
-                        text: format!("Profile “{name}” applied"),
-                    }
+                if plan.skipped.is_empty() {
+                    self.notice(format!("Profile “{name}” applied"));
                 } else {
-                    Status {
-                        level: Level::Warning,
-                        text: format!("Profile “{name}” applied, except: {}", plan.skipped.join(", ")),
-                    }
-                };
+                    self.warn(format!(
+                        "Profile “{name}” applied, except: {}",
+                        plan.skipped.join(", ")
+                    ));
+                }
                 self.active = Some(profile);
             }
             Err(error) => {
@@ -296,10 +366,7 @@ impl App {
         let profile = profiles::capture(name, dump, |control| self.known_value(control));
         profiles::save(&self.profile_directory, &profile)?;
         self.profiles = profiles::list(&self.profile_directory);
-        self.status = Status {
-            level: Level::Info,
-            text: format!("Profile “{name}” saved"),
-        };
+        self.notice(format!("Profile “{name}” saved"));
         self.active = Some(profile);
         Ok(())
     }
@@ -623,10 +690,7 @@ impl App {
             match profiles::delete(&self.profile_directory, &name) {
                 Ok(()) => {
                     self.active = None;
-                    self.status = Status {
-                        level: Level::Info,
-                        text: format!("Profile “{name}” deleted"),
-                    };
+                    self.notice(format!("Profile “{name}” deleted"));
                 }
                 Err(error) => self.fail(error),
             }
@@ -715,16 +779,64 @@ impl App {
             Level::Warning => theme::WARNING,
             Level::Error => theme::ERROR,
         };
-        ui.label(RichText::new(&self.status.text).color(colour).small());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(&self.status.text).color(colour).small());
+
+            // Quick writes pass unnoticed; only a camera that takes its time shows.
+            if let Some(since) = self.writing_since {
+                match SLOW_WRITE.checked_sub(since.elapsed()) {
+                    Some(left) => ui.ctx().request_repaint_after(left),
+                    None => {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add(egui::Spinner::new().size(10.0))
+                                .on_hover_text("Sending the changes to the camera");
+                        });
+                    }
+                }
+            }
+        });
     }
 
-    fn no_camera(ui: &mut Ui) {
+    /// Shown in place of the controls: what is wrong and how to put it right.
+    fn no_camera(&self, ui: &mut Ui) {
         ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() * 0.35);
-            ui.label(RichText::new("No camera found").size(18.0).strong());
-            ui.label("Connect your Anker PowerConf C200.");
-            ui.add_space(8.0);
-            ui.spinner();
+            ui.add_space(ui.available_height() * 0.3);
+            let title = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).size(18.0).strong());
+
+            match &self.problem {
+                None => {
+                    title(ui, "No camera found");
+                    ui.label("Connect your Anker PowerConf C200.");
+                    ui.add_space(8.0);
+                    ui.spinner();
+                }
+                Some(Problem::PermissionDenied(_)) => {
+                    title(ui, "No permission to use the camera");
+                    ui.label("The camera is connected, but your user may not open it.");
+                    ui.label("Add yourself to the video group, then log out and back in:");
+                    ui.add_space(4.0);
+                    copyable(ui, "sudo usermod -aG video $USER");
+                    ui.add_space(8.0);
+                    ui.weak("The window keeps checking on its own.");
+                }
+                Some(Problem::ToolMissing { path, error }) => {
+                    title(ui, "The camera tool cannot be started");
+                    ui.label("The window talks to the camera through a command-line tool:");
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(path.display().to_string()).monospace());
+                    ui.label(RichText::new(error).color(theme::ERROR).small());
+                    ui.add_space(4.0);
+                    ui.label("Install the application again, or set C200_CLI to where the tool is.");
+                }
+                Some(Problem::Other(error)) => {
+                    title(ui, "The camera does not answer");
+                    ui.label(RichText::new(error).color(theme::ERROR));
+                    ui.add_space(8.0);
+                    if ui.button("Try again").clicked() {
+                        self.backend.send(Request::Refresh);
+                    }
+                }
+            }
         });
     }
 
@@ -1096,6 +1208,14 @@ fn row_label(ui: &mut Ui, name: &str) {
     );
 }
 
+/// A command in a box, with a button that puts it on the clipboard.
+fn copyable(ui: &mut Ui, command: &str) {
+    ui.label(RichText::new(command).monospace());
+    if ui.button("Copy").clicked() {
+        ui.ctx().copy_text(command.to_owned());
+    }
+}
+
 fn capitalised(text: &str) -> String {
     let mut characters = text.chars();
     characters.next().map_or_else(String::new, |first| {
@@ -1107,6 +1227,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.handle_events();
         self.sync_settings();
+        self.expire_status(ui.ctx());
 
         let padded =
             |ui: &Ui| egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(12, 8));
@@ -1125,7 +1246,7 @@ impl eframe::App for App {
         // Taken out while drawing so the rows can borrow it and still record edits.
         let dump = self.dump.take();
         let controls = |app: &mut Self, ui: &mut Ui| match &dump {
-            None => Self::no_camera(ui),
+            None => app.no_camera(ui),
             Some(dump) => {
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)

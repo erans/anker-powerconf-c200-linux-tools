@@ -11,11 +11,20 @@ use serde::{Deserialize, Deserializer};
 
 const CLI_NAME: &str = "anker-powerconf-c200-linux-tools";
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
+/// How the error starts when the tool itself cannot be started.
+const CANNOT_RUN: &str = "cannot run ";
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Device {
     pub path: String,
     pub name: String,
+}
+
+impl Device {
+    /// The name without the repeated, cut-off part the driver adds after a colon.
+    pub fn short_name(&self) -> &str {
+        self.name.split(':').next().unwrap_or(&self.name).trim()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -89,6 +98,8 @@ pub struct Write {
 pub enum Request {
     SelectDevice(String),
     Set(Write),
+    /// Look for the camera again now instead of at the next poll.
+    Refresh,
 }
 
 pub enum Event {
@@ -98,8 +109,51 @@ pub enum Event {
         dump: Dump,
         applied: Vec<Write>,
     },
+    /// The camera refused a write, so the control keeps its previous value.
+    WriteFailed {
+        write: Write,
+        error: String,
+    },
     NoCamera,
-    Error(String),
+    Error(Problem),
+}
+
+/// What keeps the window from talking to the camera.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Problem {
+    /// The command-line tool could not be started.
+    ToolMissing {
+        path: PathBuf,
+        error: String,
+    },
+    /// The user is not allowed to open the video device.
+    PermissionDenied(String),
+    Other(String),
+}
+
+impl Problem {
+    fn classify(error: String) -> Self {
+        if let Some(rest) = error.strip_prefix(CANNOT_RUN) {
+            // The path may itself contain a colon; the reason never does.
+            let (path, reason) = rest.rsplit_once(": ").unwrap_or((rest, ""));
+            Self::ToolMissing {
+                path: PathBuf::from(path),
+                error: reason.to_owned(),
+            }
+        } else if error.contains("Permission denied") {
+            Self::PermissionDenied(error)
+        } else {
+            Self::Other(error)
+        }
+    }
+
+    /// One line for the status bar.
+    pub fn text(&self) -> String {
+        match self {
+            Self::ToolMissing { path, error } => format!("{CANNOT_RUN}{}: {error}", path.display()),
+            Self::PermissionDenied(error) | Self::Other(error) => error.clone(),
+        }
+    }
 }
 
 /// Looks for the tool next to this program, then in the source tree's build
@@ -131,7 +185,7 @@ impl Cli {
         let output = Command::new(&self.path)
             .args(args)
             .output()
-            .map_err(|error| format!("cannot run {}: {error}", self.path.display()))?;
+            .map_err(|error| format!("{CANNOT_RUN}{}: {error}", self.path.display()))?;
 
         if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -259,6 +313,7 @@ fn worker(requests: &Receiver<Request>, events: &Sender<Event>, wake: &dyn Fn())
         for request in pending {
             match request {
                 Request::SelectDevice(path) => selected = Some(path),
+                Request::Refresh => {}
                 Request::Set(write) => {
                     if let Some(&index) = positions.get(&write.name) {
                         writes[index] = write;
@@ -279,7 +334,7 @@ fn worker(requests: &Receiver<Request>, events: &Sender<Event>, wake: &dyn Fn())
         let devices = match cli.devices() {
             Ok(devices) => devices,
             Err(error) => {
-                if !send(Event::Error(error)) {
+                if !send(Event::Error(Problem::classify(error))) {
                     return;
                 }
                 continue;
@@ -312,7 +367,7 @@ fn worker(requests: &Receiver<Request>, events: &Sender<Event>, wake: &dyn Fn())
             match cli.set(&device, &write) {
                 Ok(_) => applied.push(write),
                 Err(error) => {
-                    if !send(Event::Error(error)) {
+                    if !send(Event::WriteFailed { write, error }) {
                         return;
                     }
                 }
@@ -323,7 +378,7 @@ fn worker(requests: &Receiver<Request>, events: &Sender<Event>, wake: &dyn Fn())
         // the state is always read again after the writes.
         let event = match cli.dump(&device) {
             Ok(dump) => Event::State { dump, applied },
-            Err(error) => Event::Error(error),
+            Err(error) => Event::Error(Problem::classify(error)),
         };
         if !send(event) {
             return;
@@ -359,5 +414,33 @@ mod tests {
 
         assert_eq!(dump.control("fov").unwrap().choices[0].label, "narrow");
         assert!(dump.control("missing").is_none());
+    }
+
+    #[test]
+    fn tells_problems_apart() {
+        assert_eq!(
+            Problem::classify("cannot run /opt/c200: tool: No such file or directory (os error 2)".into()),
+            Problem::ToolMissing {
+                path: PathBuf::from("/opt/c200: tool"),
+                error: "No such file or directory (os error 2)".into(),
+            }
+        );
+        assert!(matches!(
+            Problem::classify("failed to open /dev/video0: Permission denied".into()),
+            Problem::PermissionDenied(_)
+        ));
+        assert!(matches!(
+            Problem::classify("failed to open /dev/video0: Device or resource busy".into()),
+            Problem::Other(_)
+        ));
+    }
+
+    #[test]
+    fn shortens_the_device_name() {
+        let device = Device {
+            path: "/dev/video0".into(),
+            name: "Anker PowerConf C200: Anker Pow".into(),
+        };
+        assert_eq!(device.short_name(), "Anker PowerConf C200");
     }
 }

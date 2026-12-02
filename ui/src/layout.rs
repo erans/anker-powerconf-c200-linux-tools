@@ -43,6 +43,8 @@ pub fn label(name: &str) -> &str {
         "fov" => "Field of view",
         "zoom_absolute" => "Zoom",
         "pan_tilt" => "Pan / Tilt",
+        "pan_absolute" => "Pan",
+        "tilt_absolute" => "Tilt",
         "horizontal_flip" => "Mirror",
         "vertical_screen" => "Portrait mode",
         "brightness" => "Brightness",
@@ -87,6 +89,11 @@ pub fn is_manual_only(name: &str) -> bool {
 /// fixed or stale value, so the window keeps the last value it wrote.
 pub fn is_write_only(name: &str) -> bool {
     matches!(name, "hdr" | "anti_flicker")
+}
+
+/// Controls the camera only changes while it is sending video.
+pub fn needs_streaming(name: &str) -> bool {
+    matches!(name, "hdr" | "horizontal_flip" | "anti_flicker")
 }
 
 /// Shown when the camera keeps its old value after a write.

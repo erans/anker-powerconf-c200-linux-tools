@@ -5,6 +5,7 @@
 //! own process means closing it frees everything it used, and it sidesteps
 //! Wayland compositors that cannot hide a window.
 
+use std::collections::HashMap;
 use std::io::Write as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -138,6 +139,38 @@ impl ksni::Tray for Tray {
     }
 }
 
+/// Tells the user about something that went wrong while no window is open
+/// to show it. Without a notification service the text only reaches stderr.
+fn notify(summary: &str, body: &str) {
+    eprintln!("{summary}: {body}");
+    if let Err(error) = send_notification(summary, body) {
+        eprintln!("cannot show a notification: {error}");
+    }
+}
+
+fn send_notification(summary: &str, body: &str) -> zbus::Result<()> {
+    let hints: HashMap<&str, zbus::zvariant::Value> = HashMap::new();
+    let actions: [&str; 0] = [];
+    zbus::blocking::Connection::session()?.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "Notify",
+        // Application, replaced notification, icon, title, text, actions, hints, timeout.
+        &(
+            "Anker PowerConf C200",
+            0u32,
+            "camera-web",
+            summary,
+            body,
+            &actions[..],
+            hints,
+            -1i32,
+        ),
+    )?;
+    Ok(())
+}
+
 fn socket_path() -> PathBuf {
     let mut directory = std::env::var_os("XDG_RUNTIME_DIR")
         .filter(|value| !value.is_empty())
@@ -183,7 +216,7 @@ impl Window {
                     let _ = messages.send(Message::WindowClosed);
                 });
             }
-            Err(error) => eprintln!("cannot open the window: {error}"),
+            Err(error) => notify("The window cannot be opened", &error.to_string()),
         }
     }
 
@@ -202,17 +235,27 @@ fn restore_profile() {
         return;
     };
     std::thread::sleep(SETTLE);
-    if let Err(error) = apply_profile(&name) {
-        eprintln!("{error}");
-    }
+    let _ = apply_profile(&name);
 }
 
-fn apply_profile(name: &str) -> Result<(), String> {
-    let profile = profiles::load(&profiles::directory(), name)?;
-    for label in backend::apply_profile(&profile, None)? {
-        eprintln!("profile “{name}”: skipped {label}");
+/// Applies a profile and reports what went wrong; `Err` means nothing was applied.
+fn apply_profile(name: &str) -> Result<(), ()> {
+    let applied = profiles::load(&profiles::directory(), name)
+        .and_then(|profile| backend::apply_profile(&profile, None));
+    match applied {
+        Ok(skipped) if skipped.is_empty() => Ok(()),
+        Ok(skipped) => {
+            notify(
+                &format!("Profile “{name}” applied in part"),
+                &format!("Not set: {}", skipped.join(", ")),
+            );
+            Ok(())
+        }
+        Err(error) => {
+            notify(&format!("Profile “{name}” could not be applied"), &error);
+            Err(())
+        }
     }
-    Ok(())
 }
 
 /// Runs until the user quits. `window_arguments` are passed to the first
@@ -280,19 +323,18 @@ pub fn run(window_arguments: &[String], hidden: bool) {
                     break;
                 }
             }
-            Ok(Message::ApplyProfile(name)) => match apply_profile(&name) {
-                Ok(()) => {
+            Ok(Message::ApplyProfile(name)) => {
+                if apply_profile(&name).is_ok() {
                     let mut settings = settings::load();
                     settings.active_profile = Some(name);
                     if let Err(error) = settings::save(&settings) {
-                        eprintln!("{error}");
+                        notify("The profile in use could not be remembered", &error);
                     }
                 }
-                Err(error) => eprintln!("{error}"),
-            },
+            }
             Ok(Message::SetFov(value)) => {
                 if let Err(error) = backend::write_now("fov", value) {
-                    eprintln!("{error}");
+                    notify("The field of view could not be changed", &error);
                 }
             }
             Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => break,
@@ -323,4 +365,13 @@ pub fn run(window_arguments: &[String], hidden: bool) {
         tray.shutdown().wait();
     }
     let _ = std::fs::remove_file(&socket);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "shows a notification on the desktop"]
+    fn the_desktop_accepts_a_notification() {
+        super::send_notification("Profile “Test” could not be applied", "no camera connected").unwrap();
+    }
 }
