@@ -31,5 +31,12 @@
     <binary>anker-c200-ui</binary>
     <binary>anker-powerconf-c200-linux-tools</binary>
   </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-03">
+      <description>
+        <p>First release: camera controls, live preview, profiles and tray icon.</p>
+      </description>
+    </release>
+  </releases>
   <content_rating type="oars-1.1"/>
 </component>
