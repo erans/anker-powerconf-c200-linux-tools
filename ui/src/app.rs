@@ -66,7 +66,11 @@ pub struct App {
     /// A profile to apply as soon as the camera answers.
     apply_on_connect: Option<String>,
     name_dialog: Option<NameDialog>,
-    delete_dialog: bool,
+    /// The profile whose deletion is being confirmed.
+    delete_dialog: Option<String>,
+    /// The profile chosen while the one in use has unsaved changes.
+    switch_dialog: Option<String>,
+    manage_dialog: bool,
     settings: Settings,
     settings_seen: Option<SystemTime>,
     settings_checked: Instant,
@@ -82,12 +86,24 @@ pub struct App {
     screenshot: Option<Screenshot>,
 }
 
-/// Asks for a profile name, to save a new one or rename the current one.
+/// Asks for a profile name, to save a new one or rename an existing one.
 struct NameDialog {
-    rename: bool,
+    /// The profile being renamed; none when saving a new one.
+    target: Option<String>,
     text: String,
     error: Option<String>,
     opened: bool,
+}
+
+impl NameDialog {
+    fn new(target: Option<String>) -> Self {
+        Self {
+            text: target.clone().unwrap_or_default(),
+            target,
+            error: None,
+            opened: false,
+        }
+    }
 }
 
 /// The window width with and without the video.
@@ -146,7 +162,9 @@ impl App {
             active,
             apply_on_connect: profile,
             name_dialog: None,
-            delete_dialog: false,
+            delete_dialog: None,
+            switch_dialog: None,
+            manage_dialog: false,
             settings,
             settings_seen: settings::modified(),
             settings_checked: Instant::now(),
@@ -387,11 +405,7 @@ impl App {
             let connected = self.dump.is_some();
             let modified = self.profile_modified();
             let active = self.active.as_ref().map(|profile| profile.name.clone());
-            let shown = match &active {
-                Some(name) if modified => format!("{name} (modified)"),
-                Some(name) => name.clone(),
-                None => "None".into(),
-            };
+            let shown = active.clone().unwrap_or_else(|| "None".into());
 
             let mut chosen = None;
             ui.add_enabled_ui(connected, |ui| {
@@ -409,11 +423,27 @@ impl App {
                         }
                     });
             });
+            if modified {
+                let size = egui::vec2(8.0, ui.spacing().interact_size.y);
+                let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 3.5, theme::ACCENT);
+                response.on_hover_text("Unsaved changes");
+            }
             if let Some(name) = chosen {
-                self.apply_profile(&name);
+                // Choosing the profile in use again is a way to go back to it.
+                if modified && active.as_ref() != Some(&name) {
+                    self.switch_dialog = Some(name);
+                } else {
+                    self.apply_profile(&name);
+                }
             }
 
-            let save = ui.add_enabled(connected && modified, egui::Button::new("Save"));
+            let button = if connected && modified {
+                egui::Button::new(RichText::new("Save").color(Color32::WHITE)).fill(theme::ACCENT)
+            } else {
+                egui::Button::new("Save")
+            };
+            let save = ui.add_enabled(connected && modified, button);
             if save
                 .on_hover_text("Store the current settings in this profile")
                 .clicked()
@@ -427,38 +457,167 @@ impl App {
 
             ui.menu_button("More", |ui| {
                 if ui.add_enabled(connected, egui::Button::new("Save as…")).clicked() {
-                    self.name_dialog = Some(NameDialog {
-                        rename: false,
-                        text: String::new(),
-                        error: None,
-                        opened: false,
-                    });
+                    self.name_dialog = Some(NameDialog::new(None));
+                }
+                let revert = ui.add_enabled(connected && modified, egui::Button::new("Revert"));
+                if revert
+                    .on_hover_text("Go back to the profile as it was saved")
+                    .clicked()
+                {
+                    if let Some(name) = &active {
+                        self.apply_profile(name);
+                    }
                 }
                 if ui
                     .add_enabled(active.is_some(), egui::Button::new("Rename…"))
                     .clicked()
                 {
-                    self.name_dialog = Some(NameDialog {
-                        rename: true,
-                        text: active.clone().unwrap_or_default(),
-                        error: None,
-                        opened: false,
-                    });
+                    self.name_dialog = Some(NameDialog::new(active.clone()));
                 }
                 if ui
                     .add_enabled(active.is_some(), egui::Button::new("Delete…"))
                     .clicked()
                 {
-                    self.delete_dialog = true;
+                    self.delete_dialog.clone_from(&active);
+                }
+                ui.separator();
+                if ui
+                    .add_enabled(!self.profiles.is_empty(), egui::Button::new("Manage profiles…"))
+                    .clicked()
+                {
+                    self.manage_dialog = true;
                 }
             });
         });
     }
 
     fn profile_dialogs(&mut self, ui: &mut Ui) {
+        // The list comes first so the dialogs it opens are drawn above it.
+        self.manage_dialog(ui);
+        self.switch_dialog(ui);
         self.name_dialog(ui);
         self.delete_dialog(ui);
         self.settings_dialog(ui);
+    }
+
+    /// Asks what to do with unsaved changes before another profile replaces them.
+    fn switch_dialog(&mut self, ui: &mut Ui) {
+        let Some(target) = self.switch_dialog.clone() else {
+            return;
+        };
+        let Some(current) = self.active.as_ref().map(|profile| profile.name.clone()) else {
+            self.switch_dialog = None;
+            self.apply_profile(&target);
+            return;
+        };
+
+        #[derive(Clone, Copy)]
+        enum Answer {
+            Save,
+            Discard,
+            Cancel,
+        }
+
+        let modal = egui::Modal::new(egui::Id::unique("profile-switch")).show(ui.ctx(), |ui| {
+            ui.set_width(340.0);
+            ui.label(
+                RichText::new(format!("Save the changes to “{current}”?"))
+                    .strong()
+                    .size(15.0),
+            );
+            ui.label(format!(
+                "The settings no longer match the profile. Switching to “{target}” replaces them."
+            ));
+            ui.add_space(6.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let save = egui::Button::new(RichText::new("Save and switch").color(Color32::WHITE))
+                    .fill(theme::ACCENT);
+                if ui.add(save).clicked() {
+                    Some(Answer::Save)
+                } else if ui.button("Discard").clicked() {
+                    Some(Answer::Discard)
+                } else if ui.button("Cancel").clicked() {
+                    Some(Answer::Cancel)
+                } else {
+                    None
+                }
+            })
+            .inner
+        });
+
+        let answer = modal
+            .inner
+            .or_else(|| modal.should_close().then_some(Answer::Cancel));
+        match answer {
+            None => return,
+            Some(Answer::Cancel) => {}
+            Some(Answer::Discard) => self.apply_profile(&target),
+            Some(Answer::Save) => match self.save_profile(&current) {
+                Ok(()) => self.apply_profile(&target),
+                Err(error) => self.fail(error),
+            },
+        }
+        self.switch_dialog = None;
+    }
+
+    /// Lists every profile, to rename or delete one that is not in use.
+    fn manage_dialog(&mut self, ui: &mut Ui) {
+        if !self.manage_dialog {
+            return;
+        }
+        let active = self.active.as_ref().map(|profile| profile.name.as_str());
+        let mut rename = None;
+        let mut delete = None;
+
+        let modal = egui::Modal::new(egui::Id::unique("profile-manage")).show(ui.ctx(), |ui| {
+            ui.set_width(340.0);
+            ui.label(RichText::new("Profiles").strong().size(15.0));
+            ui.add_space(4.0);
+
+            if self.profiles.is_empty() {
+                ui.weak("No saved profiles");
+            }
+            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                for name in &self.profiles {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Delete…").clicked() {
+                                delete = Some(name.clone());
+                            }
+                            if ui.button("Rename…").clicked() {
+                                rename = Some(name.clone());
+                            }
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                if active == Some(name.as_str()) {
+                                    ui.add(egui::Label::new(RichText::new(name).strong()).truncate())
+                                        .on_hover_text("The profile in use");
+                                } else {
+                                    ui.add(egui::Label::new(name).truncate());
+                                }
+                            });
+                        });
+                    });
+                }
+            });
+
+            ui.add_space(6.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.button("Close").clicked()
+            })
+            .inner
+        });
+
+        if rename.is_some() {
+            self.name_dialog = Some(NameDialog::new(rename));
+        }
+        if delete.is_some() {
+            self.delete_dialog = delete;
+        }
+        // While a dialog is open above the list, closing applies to that one.
+        let covered = self.name_dialog.is_some() || self.delete_dialog.is_some();
+        if modal.inner || (modal.should_close() && !covered) {
+            self.manage_dialog = false;
+        }
     }
 
     /// Keeps the settings file and the window in step, in both directions.
@@ -592,10 +751,9 @@ impl App {
         let Some(mut dialog) = self.name_dialog.take() else {
             return;
         };
-        let (title, action) = if dialog.rename {
-            ("Rename profile", "Rename")
-        } else {
-            ("Save as a new profile", "Save")
+        let (title, action) = match &dialog.target {
+            Some(old) => (format!("Rename “{old}”"), "Rename"),
+            None => ("Save as a new profile".to_owned(), "Save"),
         };
 
         let modal = egui::Modal::new(egui::Id::unique("profile-name")).show(ui.ctx(), |ui| {
@@ -632,22 +790,20 @@ impl App {
         if confirmed {
             let name = dialog.text.trim().to_owned();
             let current = self.active.as_ref().map(|profile| profile.name.clone());
-            let result = match profiles::check_name(&name) {
-                Err(error) => Err(error.to_owned()),
-                Ok(()) if dialog.rename => match current {
-                    Some(old) if old == name => Ok(()),
-                    Some(old) => profiles::rename(&self.profile_directory, &old, &name).map(|()| {
-                        self.profiles = profiles::list(&self.profile_directory);
-                        if let Some(profile) = &mut self.active {
-                            profile.name.clone_from(&name);
-                        }
-                    }),
-                    None => Ok(()),
-                },
-                Ok(()) if self.profiles.contains(&name) && current.as_ref() != Some(&name) => {
+            let result = match (profiles::check_name(&name), &dialog.target) {
+                (Err(error), _) => Err(error.to_owned()),
+                (Ok(()), Some(old)) if *old == name => Ok(()),
+                (Ok(()), Some(old)) => profiles::rename(&self.profile_directory, old, &name).map(|()| {
+                    self.profiles = profiles::list(&self.profile_directory);
+                    if let Some(profile) = self.active.as_mut().filter(|profile| profile.name == *old) {
+                        profile.name.clone_from(&name);
+                    }
+                    self.notice(format!("Profile “{old}” renamed to “{name}”"));
+                }),
+                (Ok(()), None) if self.profiles.contains(&name) && current.as_ref() != Some(&name) => {
                     Err(format!("A profile named “{name}” already exists"))
                 }
-                Ok(()) => self.save_profile(&name),
+                (Ok(()), None) => self.save_profile(&name),
             };
             match result {
                 Ok(()) => return,
@@ -658,13 +814,10 @@ impl App {
     }
 
     fn delete_dialog(&mut self, ui: &mut Ui) {
-        if !self.delete_dialog {
-            return;
-        }
-        let Some(name) = self.active.as_ref().map(|profile| profile.name.clone()) else {
-            self.delete_dialog = false;
+        let Some(name) = self.delete_dialog.clone() else {
             return;
         };
+        let in_use = self.active.as_ref().is_some_and(|profile| profile.name == name);
 
         let modal = egui::Modal::new(egui::Id::unique("profile-delete")).show(ui.ctx(), |ui| {
             ui.set_width(320.0);
@@ -689,7 +842,9 @@ impl App {
         if confirmed {
             match profiles::delete(&self.profile_directory, &name) {
                 Ok(()) => {
-                    self.active = None;
+                    if in_use {
+                        self.active = None;
+                    }
                     self.notice(format!("Profile “{name}” deleted"));
                 }
                 Err(error) => self.fail(error),
@@ -697,7 +852,7 @@ impl App {
             self.profiles = profiles::list(&self.profile_directory);
         }
         if confirmed || cancelled || modal.should_close() {
-            self.delete_dialog = false;
+            self.delete_dialog = None;
         }
     }
 
@@ -735,12 +890,28 @@ impl App {
                     .as_ref()
                     .map(|dump| dump.device.clone())
                     .unwrap_or_default();
+                // Two cameras of the same model are told apart by their device.
+                let label = |device: &Device| {
+                    let name = device.short_name();
+                    let twins = self.devices.iter().filter(|other| other.short_name() == name);
+                    if twins.count() > 1 {
+                        format!("{name} · {}", device.path)
+                    } else {
+                        name.to_owned()
+                    }
+                };
+                let selected = self
+                    .devices
+                    .iter()
+                    .find(|device| device.path == current)
+                    .map_or_else(|| current.clone(), label);
                 egui::ComboBox::from_id_salt("device")
-                    .selected_text(current.clone())
+                    .selected_text(selected)
                     .show_ui(ui, |ui| {
                         for device in &self.devices {
                             if ui
-                                .selectable_label(device.path == current, &device.path)
+                                .selectable_label(device.path == current, label(device))
+                                .on_hover_text(&device.path)
                                 .clicked()
                             {
                                 self.backend.send(Request::SelectDevice(device.path.clone()));

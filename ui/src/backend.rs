@@ -247,6 +247,13 @@ pub fn first_camera() -> Option<String> {
     cli.devices().ok()?.into_iter().next().map(|device| device.path)
 }
 
+/// Reads one control of a camera, without a window.
+pub fn read_now(device: &str, name: &str) -> Option<i32> {
+    let cli = Cli { path: find_cli() };
+    let control: Control = cli.json(&["--device", device, "--json", "get", name]).ok()?;
+    control.value
+}
+
 /// Writes one integer control on the first camera, without a window.
 pub fn write_now(name: &str, value: i32) -> Result<(), String> {
     let cli = Cli { path: find_cli() };

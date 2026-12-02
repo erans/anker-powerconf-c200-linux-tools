@@ -35,6 +35,8 @@ struct Tray {
     profiles: Vec<String>,
     active: Option<String>,
     camera: bool,
+    /// The field of view the camera reports, to mark it in the menu.
+    fov: Option<i32>,
 }
 
 impl Tray {
@@ -96,8 +98,9 @@ impl ksni::Tray for Tray {
         let fields_of_view = FOV_PRESETS
             .iter()
             .map(|&(label, value)| {
-                StandardItem {
+                CheckmarkItem {
                     label: label.into(),
+                    checked: self.fov == Some(value),
                     activate: Box::new(move |tray: &mut Self| tray.send(Message::SetFov(value))),
                     ..Default::default()
                 }
@@ -286,12 +289,14 @@ pub fn run(window_arguments: &[String], hidden: bool) {
         Err(error) => eprintln!("cannot listen on {}: {error}", socket.display()),
     }
 
-    let mut camera = backend::first_camera().is_some();
+    let device = backend::first_camera();
+    let mut camera = device.is_some();
     let tray = Tray {
         messages: messages.clone(),
         profiles: profiles::list(&profiles::directory()),
         active: settings::load().active_profile,
         camera,
+        fov: device.and_then(|device| backend::read_now(&device, "fov")),
     };
     // Without a tray host there is no icon to come back from, so the process
     // then lives only as long as its window.
@@ -341,7 +346,8 @@ pub fn run(window_arguments: &[String], hidden: bool) {
             Err(RecvTimeoutError::Timeout) => {}
         }
 
-        let present = backend::first_camera().is_some();
+        let device = backend::first_camera();
+        let present = device.is_some();
         if present && !camera {
             restore_profile();
         }
@@ -350,12 +356,12 @@ pub fn run(window_arguments: &[String], hidden: bool) {
         if let Some(tray) = &tray {
             let profiles = profiles::list(&profiles::directory());
             let active = settings::load().active_profile;
+            let fov = device.and_then(|device| backend::read_now(&device, "fov"));
             tray.update(|tray| {
-                if tray.profiles != profiles || tray.active != active || tray.camera != camera {
-                    tray.profiles = profiles;
-                    tray.active = active;
-                    tray.camera = camera;
-                }
+                tray.profiles = profiles;
+                tray.active = active;
+                tray.camera = camera;
+                tray.fov = fov;
             });
         }
     }
