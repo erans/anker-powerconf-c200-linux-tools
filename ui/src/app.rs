@@ -99,6 +99,12 @@ pub struct App {
     /// The running capture; absent while the preview is off or no camera is connected.
     preview: Option<Preview>,
     texture: Option<egui::TextureHandle>,
+    /// The video fills the screen, without the controls.
+    fullscreen: bool,
+    /// The lines of the rule of thirds are drawn over the video.
+    grid: bool,
+    /// The video is flipped in this window, whatever the camera does.
+    mirrored: bool,
     screenshot: Option<Screenshot>,
 }
 
@@ -186,6 +192,9 @@ impl App {
             remember_geometry: screenshot.is_none(),
             preview: None,
             texture: None,
+            fullscreen: false,
+            grid: false,
+            mirrored: false,
             screenshot: screenshot.map(|path| Screenshot {
                 path,
                 frames: 0,
@@ -918,6 +927,21 @@ impl App {
         if pressed(&PREVIEW) {
             self.toggle_preview(ui.ctx());
         }
+
+        // Plain keys, so only while nothing is being typed.
+        if self.preview_on && !ui.ctx().egui_wants_keyboard_input() {
+            let (toggle, leave) = ui.input(|input| {
+                (
+                    input.key_pressed(egui::Key::F),
+                    input.key_pressed(egui::Key::Escape),
+                )
+            });
+            if toggle {
+                self.set_fullscreen(ui.ctx(), !self.fullscreen);
+            } else if leave {
+                self.set_fullscreen(ui.ctx(), false);
+            }
+        }
         if pressed(&SETTINGS) {
             self.open_settings();
         }
@@ -1169,9 +1193,15 @@ impl App {
 
         if !enabled {
             row.response.on_hover_text(layout::inactive_hint(&control.name));
-        } else if control.source == "vendor" && control.name != "fov" {
-            row.response
-                .on_hover_text("Takes effect while the camera is in use by an application");
+        } else if layout::needs_streaming(&control.name) && !self.preview_on {
+            // With the video on the camera is in use, and the control just works.
+            ui.horizontal(|ui| {
+                ui.add_space(theme::LABEL_WIDTH + ui.spacing().item_spacing.x);
+                ui.label(RichText::new("Works while the camera is in use.").weak().small());
+                if ui.link(RichText::new("Turn on preview").small()).clicked() {
+                    self.toggle_preview(ui.ctx());
+                }
+            });
         }
     }
 
@@ -1382,6 +1412,7 @@ impl App {
     }
 
     fn toggle_preview(&mut self, ctx: &egui::Context) {
+        self.set_fullscreen(ctx, false);
         self.preview_on = !self.preview_on;
         self.geometry.preview = self.preview_on;
         // Until the window has its new width, the old one belongs to the other state.
@@ -1461,15 +1492,32 @@ impl App {
         }
     }
 
+    fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
+        if self.fullscreen != on {
+            self.fullscreen = on;
+            // The size of the screen is not one to remember.
+            self.geometry_hold = Instant::now() + RESIZE_TIME;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+        }
+    }
+
     fn video(&mut self, ui: &mut Ui) {
         let area = ui.max_rect();
         ui.painter().rect_filled(area, 0.0, Color32::BLACK);
+
+        // Declared first, so the buttons drawn over the video take their own clicks.
+        let surface = ui.interact(area, ui.scope_id().with("video"), egui::Sense::click());
+        if surface.double_clicked() {
+            self.set_fullscreen(ui.ctx(), !self.fullscreen);
+        }
+        let pointed = ui.rect_contains_pointer(area);
 
         let error = self.preview.as_ref().and_then(Preview::error);
         if let Some(error) = error {
             ui.vertical_centered(|ui| {
                 ui.add_space(area.height() * 0.4);
                 ui.label(RichText::new(error).color(Color32::WHITE));
+                ui.label(RichText::new("The controls keep working without the video.").color(Color32::GRAY));
                 if ui.button("Try again").clicked() {
                     self.preview = None;
                 }
@@ -1493,7 +1541,26 @@ impl App {
         let size = texture.resolution_vec2();
         let scale = (area.width() / size.x).min(area.height() / size.y);
         let rect = egui::Rect::from_center_size(area.center(), size * scale);
-        egui::Image::new(texture).paint_at(ui, rect);
+        let mut picture = egui::Image::new(texture);
+        if self.mirrored {
+            picture = picture.uv(egui::Rect::from_min_max(
+                egui::pos2(1.0, 0.0),
+                egui::pos2(0.0, 1.0),
+            ));
+        }
+        picture.paint_at(ui, rect);
+
+        if self.grid {
+            let line = egui::Stroke::new(1.0, Color32::from_white_alpha(110));
+            for third in [1.0 / 3.0, 2.0 / 3.0] {
+                let x = egui::lerp(rect.left()..=rect.right(), third);
+                let y = egui::lerp(rect.top()..=rect.bottom(), third);
+                ui.painter()
+                    .line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())], line);
+                ui.painter()
+                    .line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], line);
+            }
+        }
 
         if let Some(preview) = &self.preview {
             let text = format!("{}×{} · {:.0} fps", size.x, size.y, preview.fps());
@@ -1504,6 +1571,53 @@ impl App {
                 egui::FontId::proportional(11.0),
                 Color32::from_white_alpha(170),
             );
+        }
+
+        if pointed {
+            self.video_tools(ui, area);
+        }
+    }
+
+    /// The buttons that appear over the video while the pointer is on it.
+    fn video_tools(&mut self, ui: &mut Ui, area: egui::Rect) {
+        let corner = area.right_top() + egui::vec2(-8.0, 8.0);
+        let strip = egui::Rect::from_min_max(
+            egui::pos2(area.left() + 8.0, corner.y),
+            egui::pos2(corner.x, corner.y + ui.spacing().interact_size.y),
+        );
+        let mut tools = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(strip)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+
+        let label = if self.fullscreen {
+            "Exit full screen"
+        } else {
+            "Full screen"
+        };
+        if tools
+            .button(label)
+            .on_hover_text("Double-click the video or press F")
+            .clicked()
+        {
+            self.set_fullscreen(ui.ctx(), !self.fullscreen);
+        }
+        let mirror = egui::Button::new("Mirror").selected(self.mirrored);
+        if tools
+            .add(mirror)
+            .on_hover_text("Flip the picture in this window only, like a mirror")
+            .clicked()
+        {
+            self.mirrored = !self.mirrored;
+        }
+        let grid = egui::Button::new("Grid").selected(self.grid);
+        if tools
+            .add(grid)
+            .on_hover_text("Show the lines of the rule of thirds")
+            .clicked()
+        {
+            self.grid = !self.grid;
         }
     }
 
@@ -1573,16 +1687,22 @@ impl eframe::App for App {
         self.shortcuts(ui);
         self.expire_status(ui.ctx());
 
+        // In full screen the video is all there is.
+        let fullscreen = self.fullscreen && self.preview_on;
         let padded =
             |ui: &Ui| egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(12, 8));
-        egui::Panel::top("top").frame(padded(ui)).show(ui, |ui| {
-            self.top_bar(ui);
-            self.profile_bar(ui);
-        });
+        if !fullscreen {
+            egui::Panel::top("top").frame(padded(ui)).show(ui, |ui| {
+                self.top_bar(ui);
+                self.profile_bar(ui);
+            });
+        }
         self.profile_dialogs(ui);
-        egui::Panel::bottom("status")
-            .frame(padded(ui))
-            .show(ui, |ui| self.status_bar(ui));
+        if !fullscreen {
+            egui::Panel::bottom("status")
+                .frame(padded(ui))
+                .show(ui, |ui| self.status_bar(ui));
+        }
 
         let ctx = ui.ctx().clone();
         self.sync_preview(&ctx);
@@ -1597,16 +1717,31 @@ impl eframe::App for App {
                     .show(ui, |ui| app.sections(ui, dump));
             }
         };
-        if self.preview_on {
-            // The controls keep their width; the video takes what is left.
+        let width = ui.available_width();
+        if fullscreen {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| self.video(ui));
+        } else if !self.preview_on {
+            egui::CentralPanel::default().show(ui, |ui| controls(self, ui));
+        } else if width >= theme::PANEL_WIDTH + theme::MIN_VIDEO_WIDTH {
+            // The controls can be widened; the video takes what is left.
             egui::Panel::right("controls")
-                .exact_size(theme::PANEL_WIDTH)
-                .resizable(false)
+                .resizable(true)
+                .default_size(theme::PANEL_WIDTH)
+                .size_range(theme::PANEL_WIDTH..=width - theme::MIN_VIDEO_WIDTH)
                 .show(ui, |ui| controls(self, ui));
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ui, |ui| self.video(ui));
         } else {
+            // Too narrow for both side by side: the video goes above the controls.
+            let height = (width * 9.0 / 16.0).min(ui.available_height() * 0.5);
+            egui::Panel::top("video")
+                .exact_size(height)
+                .resizable(false)
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| self.video(ui));
             egui::CentralPanel::default().show(ui, |ui| controls(self, ui));
         }
         if let Some(dump) = &dump {

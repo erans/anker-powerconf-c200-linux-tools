@@ -19,6 +19,8 @@ pub const WIDE_DIALOG_WIDTH: f32 = 340.0;
 /// Space between the text of a dialog and its buttons.
 pub const DIALOG_GAP: f32 = 6.0;
 pub const PANEL_WIDTH: f32 = 440.0;
+/// The narrowest the video may be beside the controls; below it goes above them.
+pub const MIN_VIDEO_WIDTH: f32 = 320.0;
 /// Width given to the video when the preview is turned on.
 pub const PREVIEW_WIDTH: f32 = 860.0;
 

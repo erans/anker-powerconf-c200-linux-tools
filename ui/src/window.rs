@@ -11,8 +11,6 @@ use serde::{Deserialize, Serialize};
 use crate::{settings, theme};
 
 pub const MIN_SIZE: [f32; 2] = [theme::PANEL_WIDTH, 320.0];
-/// The narrowest the video is allowed to be beside the controls.
-const MIN_VIDEO_WIDTH: f32 = 320.0;
 const MAX_SIZE: f32 = 10_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,7 +62,7 @@ impl Geometry {
             width: within(self.width, MIN_SIZE[0], fallback.width),
             preview_width: within(
                 self.preview_width,
-                MIN_SIZE[0] + MIN_VIDEO_WIDTH,
+                MIN_SIZE[0] + theme::MIN_VIDEO_WIDTH,
                 fallback.preview_width,
             ),
             preview: self.preview,
