@@ -34,19 +34,26 @@ Programma separato in Rust con egui, che usa il CLI come backend.
 | `ui/src/main.rs` | Avvio e opzioni della finestra |
 | `ui/src/backend.rs` | Thread che invoca il CLI, tipi del JSON, accorpamento delle scritture |
 | `ui/src/app.rs` | Finestra: barra, sezioni, righe dei controlli, dialoghi di conferma |
-| `ui/src/layout.rs` | Nomi mostrati, raggruppamento in sezioni, testi dei suggerimenti |
-| `ui/src/widgets.rs` | Interruttore e pad pan/tilt |
+| `ui/src/layout.rs` | Nomi mostrati, raggruppamento in sezioni, unità di misura, testi dei suggerimenti |
+| `ui/src/widgets.rs` | Interruttore, pad pan/tilt, selettore segmentato, pulsanti e conferme dei dialoghi |
 | `ui/src/daemon.rs` | Processo residente: icona nella tray, apertura della finestra, ripristino del profilo |
 | `ui/src/settings.rs` | Impostazioni condivise tra finestra e tray, avvio al login |
 | `ui/src/flatpak.rs` | Riconosce la sandbox Flatpak e chiede l'avvio al login al portale Background |
 | `ui/src/profiles.rs` | Profili: file JSON, ordine di applicazione, confronto con lo stato attuale |
 | `ui/src/preview.rs` | Thread dell'anteprima: decodifica i fotogrammi e li passa alla finestra |
 | `ui/src/capture.rs` | Cattura V4L2 in MJPEG con buffer mappati in memoria, senza librerie esterne |
-| `ui/src/theme.rs` | Colori, raggi, spaziature |
+| `ui/src/theme.rs` | Colori, raggi, spaziature, dimensioni di righe e dialoghi |
+| `ui/src/window.rs` | Dimensione della finestra ricordata tra un avvio e l'altro |
 
 Il thread del backend rilegge lo stato ogni 2 secondi e dopo ogni scrittura; così rileva anche il
 collegamento e lo scollegamento della camera. Le scritture in coda per lo stesso controllo vengono
 accorpate tenendo solo l'ultima, quindi trascinare uno slider non accumula processi.
+
+Gli errori del CLI vengono classificati (`backend::Problem`): strumento non avviabile, permesso negato
+sul device, altro. Finché la camera non risponde, la finestra mostra al posto dei controlli la
+spiegazione e il rimedio. Una scrittura rifiutata arriva come evento a sé e riporta il controllo al
+valore letto dalla camera. `hdr` e `anti_flicker`, che la camera non sa rileggere, mostrano l'ultimo
+valore la cui scrittura è andata a buon fine.
 
 L'anteprima apre la camera per conto suo, a 1280x720 MJPEG e 30 fps, solo mentre è accesa:
 spegnendola il thread termina e il device viene rilasciato. I controlli continuano a passare dal CLI,
@@ -69,6 +76,12 @@ quando la finestra è chiusa.
 - **Impostazioni.** `~/.config/anker-c200/settings.json` contiene tema, comportamento alla chiusura,
   ripristino automatico e nome del profilo in uso. Lo scrivono entrambi i processi; la finestra lo
   rilegge quando cambia, così un profilo applicato dalla tray compare anche lì.
+- **Dimensione della finestra.** `~/.config/anker-c200/window.json` contiene altezza, larghezza con e
+  senza anteprima e stato dell'anteprima. Lo scrive solo la finestra, quando la dimensione smette di
+  cambiare e alla chiusura. Sezioni aperte e larghezza del pannello dei controlli sono invece nella
+  memoria di egui, salvata da eframe in `~/.local/share/anker-c200-ui/`.
+- **Errori senza finestra.** Il processo residente segnala gli errori con una notifica del desktop
+  (`org.freedesktop.Notifications` via `zbus`), oltre che su stderr.
 - **Avvio al login.** L'opzione crea `~/.config/autostart/anker-c200-ui.desktop`, che lancia il
   programma con `--hidden`. Il file contiene il percorso dell'eseguibile al momento dell'attivazione.
   Dentro Flatpak la voce la crea il portale Background; le differenze della sandbox sono in

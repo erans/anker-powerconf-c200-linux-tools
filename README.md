@@ -88,10 +88,12 @@ Your user needs access to the camera device. On most desktops this is automatic;
 
 Closing the window leaves the tray icon running; choose *Quit* in its menu to exit. This and the start at login are in *Settings*.
 
+The window says what is wrong and how to fix it when it cannot reach the camera, asks before a profile replaces unsaved changes, and remembers its size. `Ctrl+S` saves the profile, `Ctrl+P` turns the preview on and off, `Ctrl+,` opens the settings. Errors that happen while only the tray icon is running arrive as desktop notifications.
+
 Three things about this camera are worth knowing:
 
 - **Manual exposure is one way.** The camera goes back to automatic exposure only when it is unplugged and plugged in again. The window asks before switching.
-- **Mirror and HDR** take effect only while the camera is in use, for example with the preview on.
+- **Mirror, HDR and anti-flicker** take effect only while the camera is in use, for example with the preview on.
 - **The preview needs the camera to be free.** Close other applications that are using it. The other controls work while the camera is in use elsewhere, for example during a call.
 
 The window has a few options for shortcuts and scripts:

@@ -78,7 +78,7 @@ Anteprima spenta: resta solo la colonna di destra con barra e riga di stato.
 | Tray | Protocollo StatusNotifierItem via D-Bus (crate `ksni`) | Nativo su KDE Plasma, senza GTK |
 | Rilevamento camera | Osservazione di `/dev/v4l/by-id/` | Nessuna dipendenza da libudev |
 | Profili e impostazioni | File in `~/.config/anker-c200/` | Un file per profilo, leggibile e modificabile a mano |
-| Avvio al login | File `.desktop` in `~/.config/autostart/` con `--minimized` | Creato e rimosso dalle impostazioni |
+| Avvio al login | File `.desktop` in `~/.config/autostart/` con `--hidden` | Creato e rimosso dalle impostazioni |
 
 ## Definizione di "fatto"
 
@@ -104,6 +104,7 @@ Aggiornato al 2026-12-03.
 | 6 — Tray e ripristino automatico | Scritta e verificata su KDE Wayland, tranne il ripristino allo scollegamento fisico e la finestra delle impostazioni, da provare a mano. Un secondo avvio riapre la finestra se è chiusa, ma non può portarla in primo piano se è già aperta: Wayland non lo consente |
 | 7 — Pacchetti nativi | Scritta. Tarball e `.deb` amd64 costruiti e controllati in locale. Pubblicati con la release `v0.1.0`; l'AppImage x86_64 è stata provata. Da provare: installazione del `.deb` con `apt` e i pacchetti arm64 |
 | 8 — Flatpak | Scritta e verificata su KDE Wayland per x86_64: build senza rete, controlli e anteprima nella sandbox, tray, avvio al login tramite il portale Background. Il bundle è pubblicato con la release `v0.1.0`. Flathub: valutato, non inviato; vedi `build-e-release.md` |
+| 9 — Rifinitura UI/UX | Scritta. Verificata con le schermate (`--screenshot`) su camera reale: schermate di errore, barra dei profili e dialoghi, controlli in tema chiaro e scuro, anteprima affiancata e sovrapposta. Da provare a mano tutto ciò che richiede clic o tastiera: dialogo delle modifiche non salvate, gestione dei profili, reset, frecce sul pad, scorciatoie, divisore, schermo intero, ridimensionamento ricordato, notifiche dalla tray |
 
 Esiti delle verifiche dell'iterazione 0: [controlli.md](controlli.md#comportamenti-verificati-sul-device).
 Hanno cambiato il progetto in tre punti:
@@ -249,6 +250,29 @@ Obiettivo: distribuzione tramite Flatpak.
 | Pubblicazione | Bundle `.flatpak` allegato alle release; valutazione dell'invio a Flathub |
 
 Dimostrazione: installazione ed esecuzione del bundle con camera collegata.
+
+### Iterazione 9 — Rifinitura UI/UX
+
+Obiettivo: togliere gli attriti emersi dall'uso, senza cambiare il layout deciso.
+
+| Storia | Criterio di accettazione |
+| --- | --- |
+| Capire cosa non va e come rimediare | Permesso negato e strumento mancante hanno una schermata con il rimedio, al posto di "No camera found" |
+| Vedere sempre il valore reale | Una scrittura rifiutata riporta il controllo al valore della camera; `hdr` e `anti_flicker` mostrano l'ultimo valore scritto |
+| Riga di stato leggibile | Le conferme spariscono dopo pochi secondi; le scritture lente mostrano un indicatore; la camera è indicata per nome |
+| Errori anche senza finestra | Gli errori del processo residente arrivano come notifiche del desktop |
+| Non perdere modifiche | Cambiare profilo con modifiche non salvate chiede se salvarle; "Revert" torna al profilo salvato |
+| Gestire tutti i profili | Elenco con rinomina ed eliminazione di qualsiasi profilo |
+| Controlli coerenti | Unità di misura sui numeri; un solo selettore segmentato; reset su ogni controllo con valore di fabbrica |
+| Sezioni utili anche chiuse | La sezione chiusa riassume le sue impostazioni; quelle senza controlli non compaiono |
+| Ritrovare la finestra | Dimensione, stato dell'anteprima, sezioni aperte e larghezza del pannello vengono ricordati |
+| Usare la tastiera | Frecce sul pad, fuoco visibile sull'interruttore, scorciatoie per salvare, anteprima e impostazioni |
+| Controlli che richiedono il video | Mirror, HDR e anti-flicker lo dicono e offrono di accendere l'anteprima |
+| Anteprima adattabile | Divisore trascinabile; in una finestra stretta il video va sopra i controlli; griglia dei terzi, specchio e schermo intero |
+
+Differenze rispetto alle decisioni iniziali: "Reset all" è nel menu *More* invece che nella barra; la
+dimensione della finestra sta in `window.json` e non in `settings.json`, perché quest'ultimo è
+condiviso con il processo residente e viene riletto a ogni modifica.
 
 ## Rischi
 
