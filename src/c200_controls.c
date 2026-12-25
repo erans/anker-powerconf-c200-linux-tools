@@ -6,6 +6,7 @@
 
 static const struct c200_control_info C200_CONTROLS[] = {
 	{"fov", C200_CONTROL_KIND_VENDOR_FOV, 0x10, "Vendor FOV preset/value"},
+	{"pickup_angle", C200_CONTROL_KIND_VENDOR_PICKUP, 0x10, "Vendor microphone pickup angle"},
 	{"hdr", C200_CONTROL_KIND_VENDOR_BOOL, 0x13, "Vendor HDR toggle"},
 	{"horizontal_flip", C200_CONTROL_KIND_VENDOR_BOOL, 0x11, "Vendor horizontal mirror"},
 	{"vertical_screen", C200_CONTROL_KIND_VENDOR_BOOL, 0x0a, "Vendor vertical screen mode"},

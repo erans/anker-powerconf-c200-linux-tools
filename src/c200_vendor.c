@@ -41,7 +41,7 @@ static int c200_vendor_get_length(int fd, uint8_t selector, uint16_t *size)
 	return 0;
 }
 
-static int c200_vendor_get_payload(int fd, uint8_t selector, uint8_t payload[C200_VENDOR_MAX_PAYLOAD_SIZE], uint16_t *size)
+int c200_vendor_get_payload(int fd, uint8_t selector, uint8_t payload[C200_VENDOR_MAX_PAYLOAD_SIZE], uint16_t *size)
 {
 	if (c200_vendor_get_length(fd, selector, size) < 0) {
 		return -1;
@@ -51,7 +51,7 @@ static int c200_vendor_get_payload(int fd, uint8_t selector, uint8_t payload[C20
 	return c200_vendor_query(fd, selector, UVC_GET_CUR, *size, payload);
 }
 
-static int c200_vendor_set_payload(int fd, uint8_t selector, uint8_t payload[C200_VENDOR_MAX_PAYLOAD_SIZE], uint16_t size)
+int c200_vendor_set_payload(int fd, uint8_t selector, uint8_t payload[C200_VENDOR_MAX_PAYLOAD_SIZE], uint16_t size)
 {
 	return c200_vendor_query(fd, selector, UVC_SET_CUR, size, payload);
 }
@@ -117,50 +117,5 @@ int c200_vendor_set_u8(int fd, uint8_t selector, uint8_t value)
 
 	memset(payload, 0, C200_VENDOR_MAX_PAYLOAD_SIZE);
 	payload[0] = value;
-	return c200_vendor_set_payload(fd, selector, payload, size);
-}
-
-int c200_vendor_get_u16(int fd, uint8_t selector, uint16_t *value, uint16_t value_offset)
-{
-	uint8_t payload[C200_VENDOR_MAX_PAYLOAD_SIZE];
-	uint16_t size = 0;
-
-	if (value == NULL) {
-		errno = EINVAL;
-		return -1;
-	}
-
-	if (value_offset + 1 >= C200_VENDOR_MAX_PAYLOAD_SIZE) {
-		errno = EINVAL;
-		return -1;
-	}
-
-	if (c200_vendor_get_payload(fd, selector, payload, &size) < 0) {
-		return -1;
-	}
-
-	*value = (uint16_t)payload[value_offset] | ((uint16_t)payload[value_offset + 1] << 8);
-	return 0;
-}
-
-int c200_vendor_set_u16(int fd, uint8_t selector, uint16_t value, uint16_t value_offset)
-{
-	uint8_t payload[C200_VENDOR_MAX_PAYLOAD_SIZE];
-	uint16_t size = 0;
-
-	if (value_offset + 1 >= C200_VENDOR_MAX_PAYLOAD_SIZE) {
-		errno = EINVAL;
-		return -1;
-	}
-
-	if (c200_vendor_get_payload(fd, selector, payload, &size) < 0) {
-		return -1;
-	}
-
-	memset(payload, 0, C200_VENDOR_MAX_PAYLOAD_SIZE);
-	payload[0] = 0x00;
-	payload[1] = 0x01;
-	payload[value_offset] = value & 0xff;
-	payload[value_offset + 1] = value >> 8;
 	return c200_vendor_set_payload(fd, selector, payload, size);
 }

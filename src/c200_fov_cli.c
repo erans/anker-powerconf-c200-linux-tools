@@ -105,6 +105,12 @@ static int handle_get_control(int fd, const struct c200_control_info *control)
 		}
 		printf("%s\n", c200_fov_describe_value(u16_value));
 		return 0;
+	case C200_CONTROL_KIND_VENDOR_PICKUP:
+		if (c200_pickup_get(fd, &u16_value) < 0) {
+			return -1;
+		}
+		printf("%s\n", c200_pickup_describe_value(u16_value));
+		return 0;
 	case C200_CONTROL_KIND_V4L2_BOOL:
 		if (v4l2_get_value(fd, control->id, &v4l2_value) < 0) {
 			return -1;
@@ -151,6 +157,12 @@ static int handle_set_control(int fd, const struct c200_control_info *control, c
 			return -1;
 		}
 		return c200_fov_set(fd, u16_value);
+	case C200_CONTROL_KIND_VENDOR_PICKUP:
+		if (!c200_pickup_parse_value(value_text, &u16_value)) {
+			errno = EINVAL;
+			return -1;
+		}
+		return c200_pickup_set(fd, u16_value);
 	case C200_CONTROL_KIND_V4L2_BOOL:
 		if (!c200_parse_bool(value_text, &bool_value)) {
 			errno = EINVAL;

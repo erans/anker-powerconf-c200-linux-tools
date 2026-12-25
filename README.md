@@ -17,12 +17,14 @@ The current binary is:
 ## Features
 
 - Read and set the vendor FOV presets on Linux
+- Configure the microphone pickup angle
 - Access additional vendor-only controls that are not exposed as normal V4L2 controls
 - Access standard V4L2/UVC controls through the same CLI
 
 Currently exposed controls:
 
 - `fov`
+- `pickup_angle`
 - `hdr`
 - `horizontal_flip`
 - `vertical_screen`
@@ -55,11 +57,14 @@ Confirmed FOV control path:
 - Linux `GET_INFO`: `0x03`
 - Linux `GET_LEN`: `60`
 
-FOV payload layout:
+Selector `0x10` payload layout (FOV and microphone pickup share this payload):
 
-- bytes `0..1`: `0x0100` little-endian when setting
+- bytes `0..1`: `0x0100` little-endian when setting FOV
 - bytes `2..3`: FOV value as `uint16_le`
 - byte `4`: `0x00`
+- bytes `5..6`: microphone pickup angle as `uint16_le` (`90` = directional, `0` = omnidirectional/360)
+
+Writes use read-modify-write so setting one field preserves the other.
 
 Known FOV presets:
 
@@ -106,6 +111,7 @@ Read a control:
 
 ```sh
 ./build/anker-powerconf-c200-linux-tools get fov
+./build/anker-powerconf-c200-linux-tools get pickup_angle
 ./build/anker-powerconf-c200-linux-tools get hdr
 ./build/anker-powerconf-c200-linux-tools get brightness
 ```
@@ -115,6 +121,8 @@ Set a control:
 ```sh
 ./build/anker-powerconf-c200-linux-tools set fov narrow
 ./build/anker-powerconf-c200-linux-tools set fov wide
+./build/anker-powerconf-c200-linux-tools set pickup_angle 90
+./build/anker-powerconf-c200-linux-tools set pickup_angle 360
 ./build/anker-powerconf-c200-linux-tools set hdr on
 ./build/anker-powerconf-c200-linux-tools set horizontal_flip off
 ./build/anker-powerconf-c200-linux-tools set brightness 60
